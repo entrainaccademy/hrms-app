@@ -1,10 +1,15 @@
-import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { fetchMe, login as apiLogin, toUser } from '../api/auth';
+import { setUnauthorizedHandler } from '../api/client';
+import { clearToken, getToken, saveToken } from '../api/session';
 import { buildInitialLeaves, buildNotifications, mockUser, leaveTypes } from '../data/mock';
 
 const AppContext = createContext(null);
 
 export function AppProvider({ children }) {
   const [user, setUser] = useState(null);
+  const [booting, setBooting] = useState(true); // restoring a saved session
+  const [authNotice, setAuthNotice] = useState(null); // message shown on the login screen
   const [faceRegistered, setFaceRegistered] = useState(false);
   const [today, setToday] = useState({ checkIn: null, checkOut: null });
   const [leaves, setLeaves] = useState(buildInitialLeaves);
@@ -13,8 +18,46 @@ export function AppProvider({ children }) {
   // UI-demo only: forces the result of the NEXT simulated check. One-shot.
   const [nextOutcome, setNextOutcome] = useState('success'); // success | location_error | face_error
 
-  const login = useCallback(() => setUser(mockUser), []);
-  const logout = useCallback(() => setUser(null), []);
+  // --- Authentication (real API) ---
+  const endSession = useCallback(async (notice = null) => {
+    await clearToken();
+    setUser(null);
+    setAuthNotice(notice);
+  }, []);
+
+  // Any 401 on an authenticated request ends the session.
+  useEffect(() => {
+    setUnauthorizedHandler(() => endSession('Your session has expired. Please sign in again.'));
+    return () => setUnauthorizedHandler(null);
+  }, [endSession]);
+
+  // Restore a saved session on app start.
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        if (await getToken()) {
+          const { employee } = await fetchMe();
+          if (alive) setUser(toUser(employee));
+        }
+      } catch (e) {
+        // 401 is handled by the unauthorized handler; for network problems keep the token and show the login screen.
+        if (alive && e.status !== 401) setAuthNotice(e.message);
+      } finally {
+        if (alive) setBooting(false);
+      }
+    })();
+    return () => { alive = false; };
+  }, []);
+
+  // Throws ApiError on failure so the login screen can show the message.
+  const login = useCallback(async (email, password) => {
+    const { token, employee } = await apiLogin(email.trim(), password);
+    await saveToken(token);
+    setAuthNotice(null);
+    setUser(toUser(employee));
+  }, []);
+  const logout = useCallback(() => endSession(null), [endSession]);
 
   const outcomeRef = useRef(nextOutcome);
   outcomeRef.current = nextOutcome;
@@ -62,7 +105,7 @@ export function AppProvider({ children }) {
   const attendanceStatus = today.checkOut ? 'checked_out' : today.checkIn ? 'checked_in' : 'not_checked_in';
 
   const value = {
-    user, login, logout, faceRegistered, setFaceRegistered,
+    user, booting, authNotice, setAuthNotice, login, logout, faceRegistered, setFaceRegistered,
     today, attendanceStatus, recordCheckIn, recordCheckOut, resetToday,
     leaves, addLeave, cancelLeave, balances,
     notifications, markAllRead, markRead, clearNotifications, restoreNotifications,

@@ -26,7 +26,7 @@ export default function Profile() {
         <InfoRow label="Work location" value={user.location} />
         <InfoRow label="Reporting manager" value={user.manager} />
         <InfoRow label="Employment type" value={user.employmentType} />
-        <InfoRow label="Joined on" value={formatShortDate(parseISODate(user.joinedOn))} last />
+        <InfoRow label="Joined on" value={user.joinedOn ? formatShortDate(parseISODate(user.joinedOn)) : '—'} last />
       </Card>
 
       <SectionHeader title="Contact" />

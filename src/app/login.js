@@ -5,10 +5,10 @@ import { AppText, Button, Icon, Input, Screen } from '../components';
 import { colors, radius, spacing } from '../theme';
 import { useApp } from '../context/AppContext';
 
-// 2. Employee login (mock auth: any ID + password of 6+ chars; password "wrong" shows the error state)
+// 2. Employee login (POST /api/auth/login with email + password)
 export default function Login() {
-  const { login } = useApp();
-  const [empId, setEmpId] = useState('');
+  const { login, authNotice, setAuthNotice } = useApp();
+  const [empId, setEmpId] = useState(''); // email address
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState(null);
@@ -17,22 +17,21 @@ export default function Login() {
 
   const submit = () => {
     const e = {};
-    if (!empId.trim()) e.empId = 'Enter your employee ID';
+    if (!empId.trim()) e.empId = 'Enter your email address';
+    else if (!/^\S+@\S+\.\S+$/.test(empId.trim())) e.empId = 'Enter a valid email address';
     if (!password) e.password = 'Enter your password';
     else if (password.length < 6) e.password = 'Password must be at least 6 characters';
     setErrors(e);
     setFormError(null);
+    setAuthNotice(null);
     if (Object.keys(e).length) return;
     setLoading(true);
-    setTimeout(() => {
-      setLoading(false);
-      if (password === 'wrong') {
-        setFormError('Invalid employee ID or password. Please try again.');
-        return;
-      }
-      login();
-      router.replace('/(tabs)');
-    }, 1100);
+    login(empId, password)
+      .then(() => router.replace('/(tabs)'))
+      .catch((err) => {
+        setFormError(err.status === 401 ? 'Invalid email or password. Please try again.' : err.message);
+      })
+      .finally(() => setLoading(false));
   };
 
   return (
@@ -46,19 +45,19 @@ export default function Login() {
       </View>
 
       <AppText variant="h1" accessibilityRole="header" style={{ marginTop: spacing.xxxl }}>Welcome back</AppText>
-      <AppText variant="small" style={{ marginTop: spacing.xs }}>Sign in with your employee credentials to continue.</AppText>
+      <AppText variant="small" style={{ marginTop: spacing.xs }}>Sign in with your work email and password to continue.</AppText>
 
-      {formError ? (
+      {(formError || authNotice) ? (
         <View style={styles.banner} accessibilityLiveRegion="assertive">
           <Icon name="alert-circle-outline" size={20} color={colors.error} />
-          <AppText variant="small" color={colors.error} style={{ flex: 1 }}>{formError}</AppText>
+          <AppText variant="small" color={colors.error} style={{ flex: 1 }}>{formError || authNotice}</AppText>
         </View>
       ) : null}
 
       <View style={styles.form}>
         <Input
-          label="Employee ID" icon="id-card-outline" placeholder="e.g. MRV-0142" value={empId}
-          onChangeText={setEmpId} error={errors.empId} autoCapitalize="characters" autoCorrect={false}
+          label="Email" icon="mail-outline" placeholder="name@company.com" value={empId}
+          onChangeText={setEmpId} error={errors.empId} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" autoComplete="email"
           returnKeyType="next" onSubmitEditing={() => pwRef.current?.focus()} blurOnSubmit={false}
         />
         <Input
@@ -72,7 +71,7 @@ export default function Login() {
       </View>
 
       <View style={{ flex: 1 }} />
-      <AppText variant="caption" align="center" style={{ marginTop: spacing.xxl }}>Mireva Staff · v1.0.0 · UI preview</AppText>
+      <AppText variant="caption" align="center" style={{ marginTop: spacing.xxl }}>Mireva Staff · v1.0.0</AppText>
     </Screen>
   );
 }

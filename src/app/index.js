@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -9,11 +9,16 @@ import { useApp } from '../context/AppContext';
 
 // 1. Splash
 export default function Splash() {
-  const { user } = useApp();
+  const { user, booting } = useApp();
+  const [minElapsed, setMinElapsed] = useState(false);
   useEffect(() => {
-    const t = setTimeout(() => router.replace(user ? '/(tabs)' : '/login'), 1800);
+    const t = setTimeout(() => setMinElapsed(true), 1800);
     return () => clearTimeout(t);
-  }, [user]);
+  }, []);
+  // Wait for the saved session check to finish (and the minimum splash time) before leaving.
+  useEffect(() => {
+    if (minElapsed && !booting) router.replace(user ? '/(tabs)' : '/login');
+  }, [minElapsed, booting, user]);
 
   return (
     <View style={styles.root}>
