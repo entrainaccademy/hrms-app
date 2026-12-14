@@ -1,0 +1,134 @@
+import { useMemo, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { AppText, Card, CalendarGrid, EmptyState, Header, InfoRow, LoadingState, Screen, SectionHeader, StatusBadge, tones } from '../../components';
+import { colors, radius, spacing } from '../../theme';
+import { useApp } from '../../context/AppContext';
+import { getDayRecord, getMonthRecords, statusMeta, summarise } from '../../data/mock';
+import { addMonths, formatDuration, formatLongDate, formatMonthYear, formatTime, formatDayMonth, startOfMonth, weekdayName } from '../../utils/date';
+import useSimulatedLoad from '../../utils/useSimulatedLoad';
+
+const MAX_BACK = 6;
+
+// 10. Attendance history with calendar
+export default function Attendance() {
+  const { leaves, today } = useApp();
+  const now = new Date();
+  const [month, setMonth] = useState(startOfMonth(now));
+  const [selected, setSelected] = useState(now);
+  const [loading, reload] = useSimulatedLoad(450);
+
+  const records = useMemo(() => getMonthRecords(month, leaves, today, now), [month, leaves, today]); // eslint-disable-line react-hooks/exhaustive-deps
+  const summary = useMemo(() => summarise(records), [records]);
+  const sel = getDayRecord(selected, leaves, today, now);
+  const meta = statusMeta[sel.status];
+  const recent = records.filter((r) => ['present', 'late', 'absent', 'leave'].includes(r.status)).reverse().slice(0, 7);
+
+  const changeMonth = (delta) => {
+    const m = addMonths(month, delta);
+    setMonth(m);
+    setSelected(m.getMonth() === now.getMonth() && m.getFullYear() === now.getFullYear() ? now : m);
+    reload();
+  };
+
+  const canNext = month < startOfMonth(now);
+  const canPrev = month > addMonths(startOfMonth(now), -MAX_BACK);
+
+  return (
+    <Screen edges={['top']} header={<Header title="Attendance" large />}>
+      <Card>
+        <CalendarGrid
+          month={month}
+          onMonthChange={changeMonth}
+          selected={selected}
+          onSelect={setSelected}
+          today={now}
+          canGoPrev={canPrev}
+          canGoNext={canNext}
+          getMeta={(d) => {
+            const r = getDayRecord(d, leaves, today, now);
+            return { tone: r.status === 'upcoming' || r.status === 'weekoff' ? null : statusMeta[r.status].tone, label: statusMeta[r.status].label };
+          }}
+        />
+        <View style={styles.legend}>
+          {[['Present', 'success'], ['Late', 'warning'], ['Absent', 'error'], ['Leave', 'info'], ['Holiday', 'neutral']].map(([l, t]) => (
+            <View key={l} style={styles.legendItem}>
+              <View style={[styles.legendDot, { backgroundColor: tones[t].fg }]} />
+              <AppText variant="caption">{l}</AppText>
+            </View>
+          ))}
+        </View>
+      </Card>
+
+      {loading ? <LoadingState label="Loading attendance…" /> : (
+        <>
+          <SectionHeader title={formatMonthYear(month)} />
+          <View style={styles.summary}>
+            {[['Present', summary.present, colors.success], ['Late', summary.late, colors.warning], ['Absent', summary.absent, colors.error], ['Leave', summary.leave, colors.secondary]].map(([l, v, c]) => (
+              <Card key={l} style={styles.sumCard}>
+                <AppText variant="h1" color={c}>{v}</AppText>
+                <AppText variant="caption">{l}</AppText>
+              </Card>
+            ))}
+          </View>
+
+          <SectionHeader title={formatLongDate(selected)} />
+          <Card padded={false}>
+            <View style={styles.selHead}><StatusBadge label={meta.label} tone={meta.tone} /></View>
+            {sel.checkIn ? (
+              <>
+                <InfoRow label="Check-in" value={formatTime(sel.checkIn)} />
+                <InfoRow label="Check-out" value={sel.checkOut ? formatTime(sel.checkOut) : 'Not yet'} />
+                <InfoRow label="Working hours" value={sel.minutes != null ? formatDuration(sel.minutes) : 'In progress'} last />
+              </>
+            ) : (
+              <View style={{ padding: spacing.lg, paddingTop: spacing.sm }}>
+                <AppText variant="small">
+                  {sel.status === 'holiday' ? sel.note : sel.status === 'weekoff' ? 'Weekly off. No attendance required.'
+                    : sel.status === 'leave' ? `Approved leave (${sel.note}).` : sel.status === 'absent' ? 'No check-in was recorded for this day.'
+                      : 'No attendance record yet for this day.'}
+                </AppText>
+              </View>
+            )}
+          </Card>
+
+          <SectionHeader title="Recent records" />
+          {recent.length === 0 ? (
+            <EmptyState icon="calendar-outline" title="No records yet" message="Attendance for this month will appear here once you check in." />
+          ) : (
+            <Card padded={false}>
+              {recent.map((r, i) => {
+                const m = statusMeta[r.status];
+                return (
+                  <View key={r.date.toISOString()} style={[styles.rec, i < recent.length - 1 && styles.recDivider]}>
+                    <View style={styles.recDate}>
+                      <AppText variant="h3">{r.date.getDate()}</AppText>
+                      <AppText variant="caption">{weekdayName(r.date).slice(0, 3)}</AppText>
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <AppText variant="smallStrong">{r.checkIn ? `${formatTime(r.checkIn)} – ${r.checkOut ? formatTime(r.checkOut) : '…'}` : formatDayMonth(r.date)}</AppText>
+                      <AppText variant="caption">{r.minutes != null ? formatDuration(r.minutes) : m.label}</AppText>
+                    </View>
+                    <StatusBadge label={m.label} tone={m.tone} />
+                  </View>
+                );
+              })}
+            </Card>
+          )}
+        </>
+      )}
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  legend: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg, marginTop: spacing.lg, justifyContent: 'center' },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  legendDot: { width: 8, height: 8, borderRadius: 4 },
+  summary: { flexDirection: 'row', gap: spacing.sm },
+  sumCard: { flex: 1, alignItems: 'center', paddingHorizontal: spacing.xs },
+  selHead: { padding: spacing.lg, paddingBottom: spacing.xs },
+  rec: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.lg },
+  recDivider: { borderBottomWidth: 1, borderBottomColor: colors.border },
+  recDate: { width: 40, alignItems: 'center', backgroundColor: colors.background, borderRadius: radius.sm, paddingVertical: spacing.xs },
+});
+
