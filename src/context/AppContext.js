@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { fetchMe, login as apiLogin, toUser } from '../api/auth';
 import { setUnauthorizedHandler } from '../api/client';
 import { fetchMyAttendance } from '../api/attendance';
+import { fetchEnrollment } from '../api/face';
 import { clearToken, getFlag, getToken, saveToken, setFlag } from '../api/session';
 import { indexByDay, istDateKey, parseRecord, weeksOfMonth } from '../utils/attendance';
 import { addDays, toISODate } from '../utils/date';
@@ -13,6 +14,8 @@ export function AppProvider({ children }) {
   const [user, setUser] = useState(null);
   const [booting, setBooting] = useState(true); // restoring a saved session
   const [authNotice, setAuthNotice] = useState(null); // message shown on the login screen
+  // Face enrollment (server). state: unknown | unsupported (server has no face API) | none | pending | approved | rejected
+  const [enrollment, setEnrollment] = useState({ state: 'unknown', note: null, submittedAt: null, reviewedAt: null });
   const [faceRegistered, setFaceRegisteredState] = useState(false); // selfie guide completed on this device
   // Attendance (real API): this month's records keyed by IST date, plus the in-progress check-in/out draft.
   const [attMap, setAttMap] = useState({});
@@ -37,6 +40,7 @@ export function AppProvider({ children }) {
     await clearToken();
     setUser(null);
     setAttMap({}); setAttLoaded(false); setAttError(null); setPunchDraft(null);
+    setEnrollment({ state: 'unknown', note: null, submittedAt: null, reviewedAt: null }); setFaceRegisteredState(false);
     setLoadedWeeks({}); setWeekError(null); loadedRef.current = {}; inflight.current = {}; patchedAt.current = {}; todayKnown.current = false;
     setAuthNotice(notice);
   }, []);
@@ -151,7 +155,9 @@ export function AppProvider({ children }) {
 
   // Load today's attendance once signed in.
   useEffect(() => {
-    if (user) refreshAttendance();
+    if (!user) return undefined;
+    const t = setTimeout(refreshAttendance, 0);
+    return () => clearTimeout(t);
   }, [user, refreshAttendance]);
 
   // Called with the API's attendance object after a successful check-in / check-out. No refetch needed.
@@ -164,11 +170,27 @@ export function AppProvider({ children }) {
     return p;
   }, []);
 
+  const refreshEnrollment = useCallback(async () => {
+    try {
+      const e = await fetchEnrollment();
+      setEnrollment(e
+        ? { state: e.status || 'pending', note: e.reviewNote || null, submittedAt: e.submittedAt || null, reviewedAt: e.reviewedAt || null }
+        : { state: 'none', note: null, submittedAt: null, reviewedAt: null });
+    } catch (err) {
+      if (err.status === 404) setEnrollment({ state: 'unsupported', note: null, submittedAt: null, reviewedAt: null });
+      // other failures (offline, 5xx): keep what we knew; the server still decides at check-in
+    }
+  }, []);
+  useEffect(() => {
+    if (!user) return undefined;
+    const t = setTimeout(refreshEnrollment, 0);
+    return () => clearTimeout(t);
+  }, [user, refreshEnrollment]);
+
   // Selfie guide flag is remembered per employee on this device.
   useEffect(() => {
     let alive = true;
     if (user) getFlag(`mireva_selfie_guide_${user._id}`).then((v) => { if (alive) setFaceRegisteredState(v); });
-    else setFaceRegisteredState(false);
     return () => { alive = false; };
   }, [user]);
   const setFaceRegistered = useCallback((v) => {
@@ -202,7 +224,7 @@ export function AppProvider({ children }) {
   const attendanceStatus = today.checkOut ? 'checked_out' : today.checkIn ? 'checked_in' : 'not_checked_in';
 
   const value = {
-    user, booting, authNotice, setAuthNotice, login, logout, faceRegistered, setFaceRegistered,
+    user, booting, authNotice, setAuthNotice, login, logout, faceRegistered, setFaceRegistered, enrollment, setEnrollment, refreshEnrollment,
     today, todayRecord, attendanceStatus, attMap, attLoading, attLoaded, attError, loadedWeeks, weekError, setWeekError, refreshAttendance, loadWeek, loadMonthWeeks, applyPunch, punchDraft, setPunchDraft,
     leaves, addLeave, cancelLeave, balances,
     notifications, markAllRead, markRead, clearNotifications, restoreNotifications,

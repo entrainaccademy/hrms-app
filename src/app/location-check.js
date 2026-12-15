@@ -16,7 +16,12 @@ const withTimeout = (promise, ms) =>
 // 4. GPS location verification (real device location + nearest workplace from GET /api/attendance/workplaces)
 export default function LocationCheck() {
   const { mode = 'in' } = useLocalSearchParams();
-  const { faceRegistered, setPunchDraft } = useApp();
+  const { faceRegistered, setPunchDraft, enrollment, refreshEnrollment } = useApp();
+  const enrollState = enrollment.state;
+  // If HR may have acted since we last looked, ask again (one small request).
+  useEffect(() => {
+    if (enrollState === 'none' || enrollState === 'pending' || enrollState === 'rejected') refreshEnrollment();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // phase: checking | ok | outside | denied | gpsError
   const [phase, setPhase] = useState('checking');
   const [step, setStep] = useState(0);
@@ -75,9 +80,11 @@ export default function LocationCheck() {
   }, [attempt, mode, setPunchDraft]);
 
   const next = useCallback(() => {
-    if (mode === 'in' && !faceRegistered) router.replace(`/face-register?mode=${mode}`);
+    // Server face enrollment: anything but 'approved' goes to the registration / status screen.
+    if (enrollState === 'none' || enrollState === 'pending' || enrollState === 'rejected') router.replace(`/face-register?mode=${mode}`);
+    else if (enrollState !== 'approved' && mode === 'in' && !faceRegistered) router.replace(`/face-register?mode=${mode}`); // server has no face API: local guide
     else router.replace(`/selfie?mode=${mode}`);
-  }, [mode, faceRegistered]);
+  }, [mode, faceRegistered, enrollState]);
 
   const retry = () => setAttempt((a) => a + 1);
   const openSettings = () => { if (Platform.OS !== 'web') Linking.openSettings(); else retry(); };
@@ -114,7 +121,7 @@ export default function LocationCheck() {
       {phase === 'ok' && wp ? (
         <View style={{ marginTop: spacing.xxl }} accessibilityLiveRegion="polite">
           <StatusBadge label="Within work zone" tone="success" />
-          <AppText variant="h2" style={{ marginTop: spacing.md }}>You're at {wp.name}</AppText>
+          <AppText variant="h2" style={{ marginTop: spacing.md }}>You&apos;re at {wp.name}</AppText>
           <Card padded={false} style={{ marginTop: spacing.xl }}>
             <InfoRow label="Distance from workplace" value={formatDistance(result.nearest.distance)} />
             <InfoRow label="Allowed radius" value={`${Math.round(wp.radiusMeters)} m`} />

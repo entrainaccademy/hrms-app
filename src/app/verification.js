@@ -11,14 +11,14 @@ import { formatDistance } from '../utils/geo';
 // work-zone radius and records attendance. No face matching happens anywhere in the app.
 export default function Verification() {
   const { mode = 'in' } = useLocalSearchParams();
-  const { punchDraft, setPunchDraft, applyPunch, refreshAttendance } = useApp();
+  const { punchDraft, setPunchDraft, applyPunch, refreshAttendance, refreshEnrollment } = useApp();
   const [phase, setPhase] = useState('sending'); // sending | done | failed
   const [failure, setFailure] = useState(null); // { title, message, kind }
   const [saved, setSaved] = useState(null); // parsed record
   const [attempt, setAttempt] = useState(0);
   const inFlight = useRef(false);
   const draft = useRef(punchDraft);
-  if (punchDraft) draft.current = punchDraft;
+  useEffect(() => { if (punchDraft) draft.current = punchDraft; }, [punchDraft]); // keep it after the draft is cleared
 
   const send = useCallback(async () => {
     const d = draft.current;
@@ -33,7 +33,11 @@ export default function Verification() {
     } catch (e) {
       if (e.status === 401) return; // session ended; the auth guard takes over
       let f = { title: "Couldn't record attendance", message: e.message, kind: 'other' };
-      if (e.status === 403) f = { title: "You're outside the work zone", message: e.message || 'Move closer to your workplace and try again.', kind: 'zone' };
+      if (e.status === 403 && !/outside|radius|too far|away/i.test(e.message || '') && /face|enrol|live|match|verif|biometric/i.test(e.message || '')) {
+        f = { title: 'Face not verified', message: e.message, kind: 'face' };
+        refreshEnrollment();
+      } else if (e.status === 503) f = { title: 'Verification unavailable', message: `${e.message || 'The face verification service is not available right now.'} Nothing was recorded. Please try again later.`, kind: 'config' };
+      else if (e.status === 403) f = { title: "You're outside the work zone", message: e.message || 'Move closer to your workplace and try again.', kind: 'zone' };
       else if (e.status === 409) { f = { title: mode === 'out' ? 'Check-out not possible' : 'Already checked in', message: e.message, kind: 'conflict' }; refreshAttendance(); }
       else if (e.status === 400) f = { title: 'Attendance unavailable', message: e.message || 'No workplace has been configured yet. Please contact HR.', kind: 'config' };
       else if (e.code === 'timeout' || e.code === 'network') f = { title: "Couldn't confirm your attendance", message: `${e.message} Open Home to see whether it was recorded before trying again.`, kind: 'network' };
@@ -42,7 +46,7 @@ export default function Verification() {
     } finally {
       inFlight.current = false;
     }
-  }, [mode, applyPunch, refreshAttendance]);
+  }, [mode, applyPunch, refreshAttendance, refreshEnrollment]);
 
   useEffect(() => { send(); }, [attempt]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -69,8 +73,9 @@ export default function Verification() {
               : (<>
                 {failure.kind === 'zone'
                   ? <Button title="Check location again" icon="location-outline" onPress={() => router.replace(`/location-check?mode=${mode}`)} />
-                  : <Button title="Try again" icon="refresh-outline" onPress={() => setAttempt((a) => a + 1)} />}
-                <Button title="Retake selfie" variant="secondary" onPress={() => router.replace(`/selfie?mode=${mode}`)} />
+                  : failure.kind === 'face' ? null
+                    : <Button title="Try again" icon="refresh-outline" onPress={() => setAttempt((a) => a + 1)} />}
+                <Button title="Retake selfie" variant={failure.kind === 'face' ? 'primary' : 'secondary'} onPress={() => router.replace(`/selfie?mode=${mode}`)} />
                 <Button title="Cancel" variant="ghost" onPress={goHome} />
               </>)
           ) : null

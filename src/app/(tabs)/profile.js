@@ -1,13 +1,19 @@
 import { StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
 import { AppText, Avatar, Card, Header, HeaderIconButton, InfoRow, ListRow, Screen, SectionHeader, StatusBadge } from '../../components';
-import { colors, spacing } from '../../theme';
+import { spacing } from '../../theme';
 import { useApp } from '../../context/AppContext';
 import { formatShortDate, parseISODate } from '../../utils/date';
 
 // 17. Employee profile
 export default function Profile() {
-  const { user, faceRegistered } = useApp();
+  const { user, faceRegistered, enrollment } = useApp();
+  const es = enrollment.state;
+  const face = es === 'approved' ? { title: 'Face profile', sub: 'Approved by HR', label: 'Approved', tone: 'success' }
+    : es === 'pending' ? { title: 'Face profile', sub: 'Awaiting HR approval', label: 'Pending', tone: 'warning' }
+    : es === 'rejected' ? { title: 'Face profile', sub: 'Not approved. Tap to take a new photo', label: 'Rejected', tone: 'error' }
+    : es === 'none' ? { title: 'Face profile', sub: 'Not registered yet', label: 'Required', tone: 'warning' }
+    : { title: 'Selfie check-in', sub: faceRegistered ? 'Setup completed on this device' : 'Not set up yet', label: faceRegistered ? 'Ready' : 'Required', tone: faceRegistered ? 'success' : 'warning' };
   return (
     <Screen
       edges={['top']}
@@ -39,9 +45,9 @@ export default function Profile() {
       <Card padded={false}>
         <ListRow
           icon="scan-outline"
-          title="Selfie check-in"
-          subtitle={faceRegistered ? 'Setup completed on this device' : 'Not set up yet'}
-          right={<StatusBadge label={faceRegistered ? 'Ready' : 'Required'} tone={faceRegistered ? 'success' : 'warning'} />}
+          title={face.title}
+          subtitle={face.sub}
+          right={<StatusBadge label={face.label} tone={face.tone} />}
           onPress={() => router.push('/face-register')}
           last
         />
