@@ -4,15 +4,16 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { AppText, Button, Card, ConfirmDialog, ErrorState, Header, Icon, InfoRow, Screen, StatusBadge } from '../../components';
 import { colors, spacing } from '../../theme';
 import { useApp } from '../../context/AppContext';
-import { leaveTypes } from '../../data/mock';
 import { formatShortDate, parseISODate } from '../../utils/date';
-import { leaveStatusMeta, rangeLabel } from '../../utils/leave';
+import { formatDays, leaveStatusMeta, rangeLabel } from '../../utils/leave';
 
 // 13. Leave request details
 export default function LeaveDetails() {
   const { id } = useLocalSearchParams();
-  const { leaves, cancelLeave } = useApp();
+  const { leaves, cancelLeave, loadLeave } = useApp();
   const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [cancelError, setCancelError] = useState(null);
   const leave = leaves.find((l) => l.id === id);
 
   if (!leave) {
@@ -23,25 +24,24 @@ export default function LeaveDetails() {
     );
   }
 
-  const type = leaveTypes.find((t) => t.id === leave.type);
   const meta = leaveStatusMeta[leave.status];
   const timeline = [
-    { label: 'Request submitted', sub: formatShortDate(parseISODate(leave.appliedOn)), state: 'done' },
-    { label: `Sent to ${leave.approver}`, sub: 'Awaiting review', state: leave.status === 'pending' ? 'active' : 'done' },
-    leave.status === 'approved' && { label: 'Approved', sub: leave.approver, state: 'done', tone: 'success' },
-    leave.status === 'rejected' && { label: 'Rejected', sub: leave.approver, state: 'done', tone: 'error' },
+    { label: 'Request submitted', sub: leave.appliedOn ? formatShortDate(parseISODate(leave.appliedOn)) : '—', state: 'done' },
+    { label: 'Sent for approval', sub: 'Awaiting review', state: leave.status === 'pending' ? 'active' : 'done' },
+    leave.status === 'approved' && { label: 'Approved', sub: leave.approver || 'HR', state: 'done', tone: 'success' },
+    leave.status === 'rejected' && { label: 'Rejected', sub: leave.approver || 'HR', state: 'done', tone: 'error' },
     leave.status === 'cancelled' && { label: 'Cancelled by you', sub: 'Request withdrawn', state: 'done', tone: 'neutral' },
   ].filter(Boolean);
 
   return (
     <Screen
-      header={<Header title="Request details" subtitle={leave.id} />}
+      header={<Header title="Request details" subtitle={leave.ref} />}
       footer={leave.status === 'pending' ? <Button title="Cancel request" variant="danger" icon="close-outline" onPress={() => setConfirm(true)} /> : null}
     >
       <Card>
         <View style={styles.head}>
           <View style={{ flex: 1 }}>
-            <AppText variant="h2">{type.label}</AppText>
+            <AppText variant="h2">{leave.typeName}</AppText>
             <AppText variant="small">{rangeLabel(leave)}</AppText>
           </View>
           <StatusBadge label={meta.label} tone={meta.tone} />
@@ -49,11 +49,11 @@ export default function LeaveDetails() {
       </Card>
 
       <Card padded={false} style={{ marginTop: spacing.md }}>
-        <InfoRow label="Duration" value={`${leave.days} day${leave.days === 1 ? '' : 's'}${leave.halfDay ? ' (half day)' : ''}`} />
+        <InfoRow label="Duration" value={`${formatDays(leave.days)} day${leave.days === 1 ? '' : 's'}${leave.halfDay ? ' (half day)' : ''}`} />
         <InfoRow label="From" value={formatShortDate(parseISODate(leave.from))} />
         <InfoRow label="To" value={formatShortDate(parseISODate(leave.to))} />
-        <InfoRow label="Applied on" value={formatShortDate(parseISODate(leave.appliedOn))} />
-        <InfoRow label="Approver" value={leave.approver} last />
+        <InfoRow label="Applied on" value={leave.appliedOn ? formatShortDate(parseISODate(leave.appliedOn)) : '—'} />
+        <InfoRow label="Reviewed by" value={leave.approver || 'Not reviewed yet'} last />
       </Card>
 
       <AppText variant="h3" style={styles.sec}>Reason</AppText>
@@ -61,7 +61,7 @@ export default function LeaveDetails() {
 
       {leave.remarks ? (
         <>
-          <AppText variant="h3" style={styles.sec}>Manager remarks</AppText>
+          <AppText variant="h3" style={styles.sec}>Reviewer remarks</AppText>
           <Card tone={leave.status === 'rejected' ? { bg: colors.errorSoft } : { bg: colors.successSoft }}>
             <AppText variant="small" color={colors.text}>{leave.remarks}</AppText>
           </Card>
@@ -87,15 +87,25 @@ export default function LeaveDetails() {
         })}
       </Card>
 
+      {cancelError ? <AppText variant="caption" color={colors.error} style={{ marginTop: spacing.md }} accessibilityLiveRegion="polite">{cancelError}</AppText> : null}
+
       <ConfirmDialog
         visible={confirm}
         title="Cancel this request?"
-        message={`${leave.id} will be withdrawn and your manager will no longer see it for approval.`}
+        message={`${leave.ref} will be withdrawn and will no longer be waiting for approval.`}
         confirmLabel="Yes, cancel request"
         cancelLabel="Keep request"
         destructive
         onCancel={() => setConfirm(false)}
-        onConfirm={() => { cancelLeave(leave.id); setConfirm(false); }}
+        onConfirm={async () => {
+          if (busy) return;
+          setBusy(true); setCancelError(null);
+          try { await cancelLeave(leave.id); } catch (e) {
+            if (e.status !== 401) setCancelError(e.message || 'Could not cancel this request.');
+            if (e.status === 409) loadLeave(); // HR already decided: show the real status
+          }
+          setBusy(false); setConfirm(false);
+        }}
       />
     </Screen>
   );

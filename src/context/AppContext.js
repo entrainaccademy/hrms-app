@@ -6,7 +6,9 @@ import { fetchEnrollment } from '../api/face';
 import { clearToken, getFlag, getToken, saveToken, setFlag } from '../api/session';
 import { indexByDay, istDateKey, parseRecord, weeksOfMonth } from '../utils/attendance';
 import { addDays, toISODate } from '../utils/date';
-import { buildInitialLeaves, buildNotifications, mockUser, leaveTypes } from '../data/mock';
+import { cancelLeaveRequest, createLeaveRequest, fetchLeaveRequests, fetchLeaveTypes } from '../api/leave';
+import { parseLeave, summariseLeave } from '../utils/leave';
+import { buildNotifications } from '../data/mock';
 
 const AppContext = createContext(null);
 
@@ -31,7 +33,10 @@ export function AppProvider({ children }) {
   const patchedAt = useRef({}); // day key -> patchSeq value when applyPunch last changed it
   const todayKnown = useRef(false); // today's record already fetched (or punched): week requests can skip it
   const [punchDraft, setPunchDraft] = useState(null); // { mode, latitude, longitude, accuracy, workplace, distance, selfie }
-  const [leaves, setLeaves] = useState(buildInitialLeaves);
+  // Leave (real API): leave types, the employee's own requests, and the load status
+  const [leaveTypes, setLeaveTypes] = useState([]);
+  const [leaves, setLeaves] = useState([]);
+  const [leaveStatus, setLeaveStatus] = useState({ loading: false, loaded: false, error: null });
   const [notifications, setNotifications] = useState(buildNotifications);
   const [prefs, setPrefs] = useState({ push: true, reminders: true, biometricLock: false });
 
@@ -41,6 +46,7 @@ export function AppProvider({ children }) {
     setUser(null);
     setAttMap({}); setAttLoaded(false); setAttError(null); setPunchDraft(null);
     setEnrollment({ state: 'unknown', note: null, submittedAt: null, reviewedAt: null }); setFaceRegisteredState(false);
+    setLeaveTypes([]); setLeaves([]); setLeaveStatus({ loading: false, loaded: false, error: null });
     setLoadedWeeks({}); setWeekError(null); loadedRef.current = {}; inflight.current = {}; patchedAt.current = {}; todayKnown.current = false;
     setAuthNotice(notice);
   }, []);
@@ -198,26 +204,42 @@ export function AppProvider({ children }) {
     if (user) setFlag(`mireva_selfie_guide_${user._id}`, v);
   }, [user]);
 
-  const addLeave = useCallback((leave) => {
-    const id = `L-${1043 + Math.floor(Math.random() * 900)}`;
-    const item = { ...leave, id, status: 'pending', approver: mockUser.manager, remarks: null, appliedOn: new Date().toISOString().slice(0, 10) };
-    setLeaves((l) => [item, ...l]);
-    return item;
+  const loadLeave = useCallback(async () => {
+    setLeaveStatus((s) => ({ ...s, loading: true, error: null }));
+    try {
+      const [types, reqs] = await Promise.all([fetchLeaveTypes(), fetchLeaveRequests()]);
+      setLeaveTypes(types);
+      setLeaves(reqs.map((r) => parseLeave(r, types)));
+      setLeaveStatus({ loading: false, loaded: true, error: null });
+    } catch (e) {
+      setLeaveStatus((s) => ({ ...s, loading: false, error: e.message }));
+    }
   }, []);
-  const cancelLeave = useCallback((id) => setLeaves((l) => l.map((x) => (x.id === id ? { ...x, status: 'cancelled' } : x))), []);
+  useEffect(() => {
+    if (!user) return undefined;
+    const t = setTimeout(loadLeave, 0);
+    return () => clearTimeout(t);
+  }, [user, loadLeave]);
+
+  // Sends the request to the HRMS and returns the saved request. Throws the server's message on 400 / 409 etc.
+  const applyLeave = useCallback(async (payload) => {
+    const saved = await createLeaveRequest(payload);
+    const item = parseLeave(saved, leaveTypes);
+    setLeaves((l) => [item, ...l.filter((x) => x.id !== item.id)]);
+    return item;
+  }, [leaveTypes]);
+  const cancelLeave = useCallback(async (id) => {
+    await cancelLeaveRequest(id);
+    setLeaves((l) => l.map((x) => (x.id === id ? { ...x, status: 'cancelled' } : x)));
+  }, []);
 
   const markAllRead = useCallback(() => setNotifications((n) => n.map((x) => ({ ...x, read: true }))), []);
   const markRead = useCallback((id) => setNotifications((n) => n.map((x) => (x.id === id ? { ...x, read: true } : x))), []);
   const clearNotifications = useCallback(() => setNotifications([]), []);
   const restoreNotifications = useCallback(() => setNotifications(buildNotifications()), []);
 
-  const balances = useMemo(
-    () => leaveTypes.map((t) => {
-      const pending = leaves.filter((l) => l.type === t.id && l.status === 'pending').reduce((s, l) => s + l.days, 0);
-      return { ...t, pending, remaining: t.total - t.used - pending };
-    }),
-    [leaves],
-  );
+  // Approved / pending days per leave type for this year, from the real requests (the API has no allowances)
+  const leaveSummary = useMemo(() => summariseLeave(leaveTypes, leaves, new Date().getFullYear()), [leaveTypes, leaves]);
 
   const todayRecord = attMap[istDateKey(new Date())] || null;
   const today = useMemo(() => ({ checkIn: todayRecord?.checkIn || null, checkOut: todayRecord?.checkOut || null }), [todayRecord]);
@@ -226,7 +248,7 @@ export function AppProvider({ children }) {
   const value = {
     user, booting, authNotice, setAuthNotice, login, logout, faceRegistered, setFaceRegistered, enrollment, setEnrollment, refreshEnrollment,
     today, todayRecord, attendanceStatus, attMap, attLoading, attLoaded, attError, loadedWeeks, weekError, setWeekError, refreshAttendance, loadWeek, loadMonthWeeks, applyPunch, punchDraft, setPunchDraft,
-    leaves, addLeave, cancelLeave, balances,
+    leaves, leaveTypes, leaveStatus, loadLeave, applyLeave, cancelLeave, leaveSummary,
     notifications, markAllRead, markRead, clearNotifications, restoreNotifications,
     unreadCount: notifications.filter((n) => !n.read).length,
     prefs, setPrefs,

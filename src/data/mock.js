@@ -1,5 +1,5 @@
 // Mock data for UI preview only. Nothing here talks to a backend.
-import { addDays, startOfDay, toISODate } from '../utils/date';
+import { addDays, startOfDay } from '../utils/date';
 
 export const CURRENCY = '₹';
 
@@ -49,37 +49,6 @@ export const weeklySchedule = [
 export const upcomingShiftChanges = [
   { id: 's1', title: 'Evening Shift cover', date: addDays(startOfDay(new Date()), 9), time: '12:00 PM – 09:00 PM', note: 'Requested by Store Manager' },
 ];
-
-const today0 = () => startOfDay(new Date());
-
-export const leaveTypes = [
-  { id: 'casual', label: 'Casual Leave', icon: 'sunny-outline', total: 12, used: 4 },
-  { id: 'sick', label: 'Sick Leave', icon: 'medkit-outline', total: 8, used: 2 },
-  { id: 'earned', label: 'Earned Leave', icon: 'airplane-outline', total: 15, used: 5 },
-];
-
-export const buildInitialLeaves = () => {
-  const t = today0();
-  return [
-    {
-      id: 'L-1042', type: 'casual', from: toISODate(addDays(t, 6)), to: toISODate(addDays(t, 7)), days: 2, halfDay: false,
-      status: 'pending', reason: 'Family function out of town.', appliedOn: toISODate(addDays(t, -1)), approver: 'Priya Nair', remarks: null,
-    },
-    {
-      id: 'L-1031', type: 'sick', from: toISODate(addDays(t, -12)), to: toISODate(addDays(t, -12)), days: 1, halfDay: false,
-      status: 'approved', reason: 'Fever and doctor visit.', appliedOn: toISODate(addDays(t, -12)), approver: 'Priya Nair', remarks: 'Approved. Get well soon.',
-    },
-    {
-      id: 'L-1017', type: 'earned', from: toISODate(addDays(t, -45)), to: toISODate(addDays(t, -43)), days: 3, halfDay: false,
-      status: 'approved', reason: 'Short trip with family.', appliedOn: toISODate(addDays(t, -60)), approver: 'Priya Nair', remarks: 'Approved.',
-    },
-    {
-      id: 'L-1009', type: 'casual', from: toISODate(addDays(t, -30)), to: toISODate(addDays(t, -30)), days: 1, halfDay: false,
-      status: 'rejected', reason: 'Personal work.', appliedOn: toISODate(addDays(t, -34)), approver: 'Priya Nair',
-      remarks: 'Team strength is below the minimum on the requested date. Please re-apply for another date.',
-    },
-  ];
-};
 
 // ---- Salary ----
 export const buildSalarySlips = (now = new Date()) => {

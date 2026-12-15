@@ -1,36 +1,34 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
-import { AppText, Button, Card, Chip, EmptyState, Header, Icon, IconCircle, LoadingState, ProgressBar, Screen, SectionHeader, StatusBadge } from '../../components';
+import { AppText, Button, Card, Chip, EmptyState, ErrorState, Header, Icon, IconCircle, LoadingState, Screen, SectionHeader, StatusBadge } from '../../components';
 import { colors, spacing } from '../../theme';
 import { useApp } from '../../context/AppContext';
-import { leaveTypes } from '../../data/mock';
-import { leaveStatusMeta, rangeLabel } from '../../utils/leave';
-import useSimulatedLoad from '../../utils/useSimulatedLoad';
+import { formatDays, leaveStatusMeta, rangeLabel } from '../../utils/leave';
 
 const FILTERS = ['all', 'pending', 'approved', 'rejected', 'cancelled'];
 
 // 11. Leave management
 export default function Leave() {
-  const { leaves, balances } = useApp();
+  const { leaves, leaveSummary, leaveStatus, loadLeave } = useApp();
   const [filter, setFilter] = useState('all');
-  const [loading] = useSimulatedLoad(450);
+  const loading = leaveStatus.loading && !leaveStatus.loaded;
+  useEffect(() => { loadLeave(); }, [loadLeave]); // refresh whenever the tab is opened (HR may have decided)
   const list = leaves.filter((l) => filter === 'all' || l.status === filter);
 
   return (
     <Screen edges={['top']} header={<Header title="Leave" large />}>
-      <AppText variant="overline">Leave balance</AppText>
+      {leaveSummary.length ? <AppText variant="overline">Leave taken · {new Date().getFullYear()}</AppText> : null}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.balances} style={styles.balanceScroll}>
-        {balances.map((b) => (
+        {leaveSummary.map((b) => (
           <Card key={b.id} style={styles.balance}>
             <IconCircle name={b.icon} size={36} />
             <AppText variant="caption" style={{ marginTop: spacing.sm }}>{b.label}</AppText>
             <View style={styles.balRow}>
-              <AppText variant="h1">{b.remaining}</AppText>
-              <AppText variant="small"> / {b.total} days</AppText>
+              <AppText variant="h1">{formatDays(b.approved)}</AppText>
+              <AppText variant="small"> day{b.approved === 1 ? '' : 's'} approved</AppText>
             </View>
-            <ProgressBar value={((b.total - b.remaining) / b.total) * 100} color={colors.secondary} />
-            {b.pending ? <AppText variant="caption" color={colors.warning} style={{ marginTop: spacing.xs }}>{b.pending} day(s) pending</AppText> : null}
+            <AppText variant="caption" color={b.pending ? colors.warning : colors.textMuted}>{b.pending ? `${formatDays(b.pending)} day(s) pending` : 'None pending'}</AppText>
           </Card>
         ))}
       </ScrollView>
@@ -42,25 +40,26 @@ export default function Leave() {
         {FILTERS.map((f) => <Chip key={f} label={f === 'all' ? 'All' : leaveStatusMeta[f].label} selected={filter === f} onPress={() => setFilter(f)} />)}
       </ScrollView>
 
-      {loading ? <LoadingState label="Loading requests…" /> : list.length === 0 ? (
+      {loading ? <LoadingState label="Loading requests…" /> : leaveStatus.error && !leaveStatus.loaded ? (
+        <ErrorState title="Couldn't load your leave" message={leaveStatus.error} actionLabel="Try again" onAction={loadLeave} />
+      ) : list.length === 0 ? (
         <EmptyState icon="document-text-outline" title="No requests found" message={filter === 'all' ? "You haven't applied for any leave yet." : `You have no ${leaveStatusMeta[filter].label.toLowerCase()} requests.`} actionLabel={filter === 'all' ? 'Apply for leave' : 'Show all requests'} onAction={() => (filter === 'all' ? router.push('/apply-leave') : setFilter('all'))} />
       ) : (
         <View style={{ gap: spacing.md }}>
           {list.map((l) => {
-            const t = leaveTypes.find((x) => x.id === l.type);
             const m = leaveStatusMeta[l.status];
             return (
-              <Card key={l.id} onPress={() => router.push(`/leave/${l.id}`)} accessibilityLabel={`${t.label}, ${rangeLabel(l)}, ${m.label}`}>
+              <Card key={l.id} onPress={() => router.push(`/leave/${l.id}`)} accessibilityLabel={`${l.typeName}, ${rangeLabel(l)}, ${m.label}`}>
                 <View style={styles.reqTop}>
-                  <IconCircle name={t.icon} size={40} />
+                  <IconCircle name={l.icon} size={40} />
                   <View style={{ flex: 1 }}>
-                    <AppText variant="bodyStrong">{t.label}</AppText>
-                    <AppText variant="small">{rangeLabel(l)} · {l.days} day{l.days === 1 ? '' : 's'}</AppText>
+                    <AppText variant="bodyStrong">{l.typeName}</AppText>
+                    <AppText variant="small">{rangeLabel(l)} · {formatDays(l.days)} day{l.days === 1 ? '' : 's'}</AppText>
                   </View>
                   <Icon name="chevron-forward-outline" size={20} color={colors.placeholder} />
                 </View>
                 <View style={styles.reqBottom}>
-                  <AppText variant="caption">{l.id}</AppText>
+                  <AppText variant="caption">{l.ref}</AppText>
                   <StatusBadge label={m.label} tone={m.tone} />
                 </View>
               </Card>

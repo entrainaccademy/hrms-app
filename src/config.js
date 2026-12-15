@@ -13,3 +13,7 @@ export const AUTO_LOAD_MONTH_SUMMARY = true;
 // Test safety switch: start the dev server with EXPO_PUBLIC_PUNCH_SUBMIT=off to make the app refuse to send
 // check-in / check-out (and the selfie) to the backend. Anything else (or unset) keeps normal behaviour.
 export const PUNCH_SUBMIT_ENABLED = process.env.EXPO_PUBLIC_PUNCH_SUBMIT !== 'off';
+
+// Test safety switch for leave: start the dev server with EXPO_PUBLIC_LEAVE_SUBMIT=off to make the app refuse to send
+// (or cancel) leave requests before any network call. Anything else (or unset) keeps normal behaviour.
+export const LEAVE_SUBMIT_ENABLED = process.env.EXPO_PUBLIC_LEAVE_SUBMIT !== 'off';
