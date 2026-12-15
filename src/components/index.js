@@ -3,6 +3,7 @@ export { default as Avatar } from './Avatar';
 export { default as Button } from './Button';
 export { default as CalendarGrid } from './CalendarGrid';
 export { default as CameraFrame } from './CameraFrame';
+export { default as FrontCamera, CameraGate } from './FrontCamera';
 export { default as Card } from './Card';
 export { default as ConfirmDialog } from './ConfirmDialog';
 export { Chip, ProgressBar, SwitchRow } from './Controls';

@@ -4,12 +4,13 @@ import { router } from 'expo-router';
 import { AppText, Avatar, Button, Card, HeaderIconButton, Icon, IconCircle, ProgressBar, Screen, SectionHeader, StatusBadge } from '../../components';
 import { colors, radius, spacing } from '../../theme';
 import { useApp } from '../../context/AppContext';
-import { getMonthRecords, shift, summarise } from '../../data/mock';
-import { formatClock, formatDuration, formatLongDate, formatMonthYear, formatTime, greeting, minutesBetween } from '../../utils/date';
+import { summarise, monthMap, weeksOfMonth } from '../../utils/attendance';
+import { AUTO_LOAD_MONTH_SUMMARY } from '../../config';
+import { formatClock, formatDuration, formatLongDate, formatMonthYear, formatTime, greeting, minutesBetween, toISODate } from '../../utils/date';
 
 // 3. Home dashboard
 export default function Home() {
-  const { user, today, attendanceStatus, leaves, unreadCount } = useApp();
+  const { user, today, todayRecord, attendanceStatus, attMap, attLoading, attLoaded, attError, refreshAttendance, loadedWeeks, weekError, loadMonthWeeks, unreadCount } = useApp();
   const [now, setNow] = useState(new Date());
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 1000);
@@ -17,9 +18,24 @@ export default function Home() {
   }, []);
 
   const clock = formatClock(now);
-  const summary = useMemo(() => summarise(getMonthRecords(now, leaves, today, now)), [now.getDate(), leaves, today]); // eslint-disable-line react-hooks/exhaustive-deps
+  const summary = useMemo(() => summarise(monthMap(attMap, now)), [attMap]); // eslint-disable-line react-hooks/exhaustive-deps
+  const monthWeeks = weeksOfMonth(now);
+  const monthComplete = monthWeeks.every((w) => loadedWeeks[toISODate(w)]);
 
-  const status = {
+  // Fill the month card in the background, one week per request, after today's status has loaded.
+  useEffect(() => {
+    if (!AUTO_LOAD_MONTH_SUMMARY || !attLoaded) return undefined;
+    const token = { cancelled: false };
+    loadMonthWeeks(new Date(), token);
+    return () => { token.cancelled = true; };
+  }, [attLoaded, loadMonthWeeks]);
+
+  const elapsedDays = now.getDate();
+  const base = `${summary.worked} of ${elapsedDays} days`;
+  const monthLabel = monthComplete ? base : weekError ? `${base} · partial` : AUTO_LOAD_MONTH_SUMMARY ? `${base} · updating…` : 'Open Attendance to load';
+  const initialLoading = attLoading && !attLoaded;
+
+  const status = initialLoading ? { label: 'Loading…', tone: 'neutral' } : {
     not_checked_in: { label: 'Not checked in', tone: 'neutral' },
     checked_in: { label: 'Checked in', tone: 'success' },
     checked_out: { label: 'Day completed', tone: 'info' },
@@ -86,12 +102,23 @@ export default function Home() {
             <AppText variant="h2">{formatTime(today.checkOut)}</AppText>
           </View>
         </View>
-        <View style={styles.metaRow}>
-          <Icon name="time-outline" size={16} color={colors.textMuted} />
-          <AppText variant="small" style={{ flex: 1 }}>{shift.name} · {shift.startLabel} – {shift.endLabel}</AppText>
-          {workedMinutes != null ? <AppText variant="smallStrong">{formatDuration(workedMinutes)}</AppText> : null}
-        </View>
-        <Button title={action.title} icon={action.icon} disabled={action.disabled} onPress={action.onPress} variant={action.disabled ? 'secondary' : 'primary'} style={{ marginTop: spacing.lg }} />
+        {todayRecord?.workplaceName || workedMinutes != null ? (
+          <View style={styles.metaRow}>
+            <Icon name="location-outline" size={16} color={colors.textMuted} />
+            <AppText variant="small" style={{ flex: 1 }}>{todayRecord?.workplaceName || 'Workplace'}</AppText>
+            {workedMinutes != null ? <AppText variant="smallStrong">{formatDuration(workedMinutes)}</AppText> : null}
+          </View>
+        ) : null}
+        {attError ? (
+          <View style={styles.metaRow} accessibilityLiveRegion="polite">
+            <Icon name="alert-circle-outline" size={16} color={colors.error} />
+            <AppText variant="caption" color={colors.error} style={{ flex: 1 }}>{attError}</AppText>
+            <Pressable onPress={refreshAttendance} hitSlop={10} accessibilityRole="button" accessibilityLabel="Retry loading attendance">
+              <AppText variant="smallStrong" color={colors.secondary}>Retry</AppText>
+            </Pressable>
+          </View>
+        ) : null}
+        <Button title={action.title} icon={action.icon} loading={initialLoading} disabled={action.disabled || !!attError && !attLoaded} onPress={action.onPress} variant={action.disabled ? 'secondary' : 'primary'} style={{ marginTop: spacing.lg }} />
       </Card>
 
       {/* Monthly summary */}
@@ -99,14 +126,14 @@ export default function Home() {
       <Card>
         <View style={styles.rowBetween}>
           <AppText variant="small">{formatMonthYear(now)}</AppText>
-          <AppText variant="smallStrong">{summary.percentage}% attendance</AppText>
+          <AppText variant="smallStrong">{monthLabel}</AppText>
         </View>
-        <View style={{ marginTop: spacing.sm }}><ProgressBar value={summary.percentage} /></View>
+        <View style={{ marginTop: spacing.sm }}><ProgressBar value={(summary.worked / elapsedDays) * 100} /></View>
         <View style={styles.stats}>
           <Stat label="Present" value={summary.present} color={colors.success} />
           <Stat label="Late" value={summary.late} color={colors.warning} />
-          <Stat label="Absent" value={summary.absent} color={colors.error} />
-          <Stat label="Leave" value={summary.leave} color={colors.secondary} />
+          <Stat label="Absent" value="—" color={colors.error} />
+          <Stat label="Leave" value="—" color={colors.secondary} />
         </View>
       </Card>
 

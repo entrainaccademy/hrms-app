@@ -25,8 +25,20 @@
     },
     "plugins": [
       "expo-router",
-      "expo-font",
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Mireva Staff uses the front camera to take your live selfie when you check in or out.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Mireva Staff uses your location to confirm you are at your workplace when you check in or out."
+        }
+      ]
     ]
   }
 }

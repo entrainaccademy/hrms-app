@@ -1,50 +1,107 @@
-import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { Linking, Platform, StyleSheet, View } from 'react-native';
+import * as Location from 'expo-location';
 import { router, useLocalSearchParams } from 'expo-router';
 import { AppText, Button, Card, ErrorState, Header, Icon, InfoRow, Screen, StatusBadge, StepList } from '../components';
 import { colors, spacing } from '../theme';
 import { useApp } from '../context/AppContext';
-import { workLocation } from '../data/mock';
+import { fetchWorkplaces } from '../api/attendance';
+import { formatDistance, nearestWorkplace } from '../utils/geo';
 
-// 4. GPS location verification (simulated — no real location is read)
+const GPS_TIMEOUT_MS = 25000;
+
+const withTimeout = (promise, ms) =>
+  Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))]);
+
+// 4. GPS location verification (real device location + nearest workplace from GET /api/attendance/workplaces)
 export default function LocationCheck() {
   const { mode = 'in' } = useLocalSearchParams();
-  const { consumeOutcome, faceRegistered } = useApp();
-  const [phase, setPhase] = useState('checking'); // checking | ok | outside
+  const { faceRegistered, setPunchDraft } = useApp();
+  // phase: checking | ok | outside | denied | gpsError
+  const [phase, setPhase] = useState('checking');
   const [step, setStep] = useState(0);
   const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState(null); // { accuracy, nearest, workplacesKnown }
+  const [canAskAgain, setCanAskAgain] = useState(true);
   const title = mode === 'out' ? 'Check out' : 'Check in';
 
   useEffect(() => {
-    setPhase('checking');
-    setStep(0);
-    const a = setTimeout(() => setStep(1), 900);
-    const b = setTimeout(() => setStep(2), 1700);
-    const c = setTimeout(() => setPhase(consumeOutcome('location_error') ? 'outside' : 'ok'), 2300);
-    return () => [a, b, c].forEach(clearTimeout);
-  }, [attempt, consumeOutcome]);
+    let alive = true;
+    (async () => {
+      setPhase('checking');
+      setStep(0);
+      setResult(null);
+      try {
+        const perm = await Location.requestForegroundPermissionsAsync();
+        if (!alive) return;
+        if (perm.status !== 'granted') {
+          setCanAskAgain(perm.canAskAgain !== false);
+          setPhase('denied');
+          return;
+        }
+        if (!(await Location.hasServicesEnabledAsync())) {
+          setPhase('gpsError');
+          return;
+        }
+        let pos;
+        try {
+          pos = await withTimeout(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High, maximumAge: 0 }), GPS_TIMEOUT_MS);
+        } catch {
+          if (alive) setPhase('gpsError');
+          return;
+        }
+        if (!alive) return;
+        setStep(1);
+        const { latitude, longitude, accuracy } = pos.coords;
+        // The workplace list is used to show distance before submitting. The server remains the final check.
+        let workplaces = null;
+        try {
+          workplaces = await fetchWorkplaces();
+        } catch (e) {
+          if (e.status === 401) return; // session ended; the auth guard handles navigation
+        }
+        if (!alive) return;
+        setStep(2);
+        const nearest = workplaces && workplaces.length ? nearestWorkplace(workplaces, latitude, longitude) : null;
+        setPunchDraft({ mode, latitude, longitude, accuracy, workplace: nearest ? nearest.workplace : null, distance: nearest ? nearest.distance : null, selfie: null });
+        setResult({ accuracy, nearest, workplacesKnown: !!nearest });
+        if (nearest && nearest.distance > nearest.workplace.radiusMeters) setPhase('outside');
+        else setPhase('ok');
+      } catch {
+        if (alive) setPhase('gpsError');
+      }
+    })();
+    return () => { alive = false; };
+  }, [attempt, mode, setPunchDraft]);
 
-  const next = () => {
+  const next = useCallback(() => {
     if (mode === 'in' && !faceRegistered) router.replace(`/face-register?mode=${mode}`);
     else router.replace(`/selfie?mode=${mode}`);
-  };
+  }, [mode, faceRegistered]);
 
+  const retry = () => setAttempt((a) => a + 1);
+  const openSettings = () => { if (Platform.OS !== 'web') Linking.openSettings(); else retry(); };
+
+  const wp = result?.nearest?.workplace;
   const steps = [
     { label: 'Getting your location', state: step > 0 ? 'done' : 'active' },
     { label: 'Checking GPS accuracy', state: step > 1 ? 'done' : step === 1 ? 'active' : 'pending' },
-    { label: `Matching ${workLocation.name}`, state: step > 2 || phase !== 'checking' ? 'done' : step === 2 ? 'active' : 'pending' },
+    { label: 'Finding your work zone', state: step > 2 || phase !== 'checking' ? 'done' : step === 2 ? 'active' : 'pending' },
   ];
+
+  const retryFooter = (<><Button title="Try again" icon="refresh-outline" onPress={retry} /><Button title="Cancel" variant="ghost" onPress={() => router.back()} /></>);
 
   return (
     <Screen
       header={<Header title={title} subtitle="Step 1 of 3 · Location" />}
       footer={
         phase === 'ok' ? <Button title="Continue" icon="arrow-forward-outline" onPress={next} />
-          : phase === 'outside' ? (<><Button title="Try again" icon="refresh-outline" onPress={() => setAttempt((a) => a + 1)} /><Button title="Cancel" variant="ghost" onPress={() => router.back()} /></>)
-            : null
+          : phase === 'outside' || phase === 'gpsError' ? retryFooter
+            : phase === 'denied' ? (<><Button title={canAskAgain ? 'Allow location' : 'Open settings'} icon={canAskAgain ? 'location-outline' : 'settings-outline'} onPress={canAskAgain ? retry : openSettings} /><Button title="Cancel" variant="ghost" onPress={() => router.back()} /></>)
+              : null
       }
     >
-      <Radar tone={phase === 'outside' ? 'error' : phase === 'ok' ? 'success' : 'idle'} />
+      <Radar tone={phase === 'outside' || phase === 'denied' || phase === 'gpsError' ? 'error' : phase === 'ok' ? 'success' : 'idle'} />
 
       {phase === 'checking' ? (
         <View style={{ marginTop: spacing.xxl }}>
@@ -54,15 +111,25 @@ export default function LocationCheck() {
         </View>
       ) : null}
 
-      {phase === 'ok' ? (
+      {phase === 'ok' && wp ? (
         <View style={{ marginTop: spacing.xxl }} accessibilityLiveRegion="polite">
           <StatusBadge label="Within work zone" tone="success" />
-          <AppText variant="h2" style={{ marginTop: spacing.md }}>You're at {workLocation.name}</AppText>
-          <AppText variant="small" style={{ marginTop: spacing.xs }}>{workLocation.address}</AppText>
+          <AppText variant="h2" style={{ marginTop: spacing.md }}>You're at {wp.name}</AppText>
           <Card padded={false} style={{ marginTop: spacing.xl }}>
-            <InfoRow label="Distance from outlet" value="42 m" />
-            <InfoRow label="Allowed radius" value={`${workLocation.radiusMeters} m`} />
-            <InfoRow label="GPS accuracy" value="± 8 m" last />
+            <InfoRow label="Distance from workplace" value={formatDistance(result.nearest.distance)} />
+            <InfoRow label="Allowed radius" value={`${Math.round(wp.radiusMeters)} m`} />
+            <InfoRow label="GPS accuracy" value={`± ${Math.round(result.accuracy)} m`} last />
+          </Card>
+        </View>
+      ) : null}
+
+      {phase === 'ok' && !wp ? (
+        <View style={{ marginTop: spacing.xxl }} accessibilityLiveRegion="polite">
+          <StatusBadge label="Location captured" tone="info" />
+          <AppText variant="h2" style={{ marginTop: spacing.md }}>Your location is ready</AppText>
+          <AppText variant="small" style={{ marginTop: spacing.xs }}>Your work zone is confirmed by the server when you submit.</AppText>
+          <Card padded={false} style={{ marginTop: spacing.xl }}>
+            <InfoRow label="GPS accuracy" value={`± ${Math.round(result.accuracy)} m`} last />
           </Card>
         </View>
       ) : null}
@@ -71,7 +138,27 @@ export default function LocationCheck() {
         <ErrorState
           icon="location-outline"
           title="You're outside the work zone"
-          message={`You appear to be 1.4 km from ${workLocation.name}. Move within ${workLocation.radiusMeters} m of the outlet to ${mode === 'out' ? 'check out' : 'check in'}.`}
+          message={`You appear to be ${formatDistance(result.nearest.distance)} from ${wp.name}. Move within ${Math.round(wp.radiusMeters)} m of the workplace to ${mode === 'out' ? 'check out' : 'check in'}.`}
+          actionLabel={null}
+          style={{ paddingTop: spacing.xl }}
+        />
+      ) : null}
+
+      {phase === 'denied' ? (
+        <ErrorState
+          icon="location-outline"
+          title="Location access needed"
+          message="Mireva Staff needs your location to confirm you are at your workplace. Please allow location access."
+          actionLabel={null}
+          style={{ paddingTop: spacing.xl }}
+        />
+      ) : null}
+
+      {phase === 'gpsError' ? (
+        <ErrorState
+          icon="location-outline"
+          title="Couldn't get your location"
+          message="Make sure location services (GPS) are turned on and try again. Moving to an open area can help."
           actionLabel={null}
           style={{ paddingTop: spacing.xl }}
         />

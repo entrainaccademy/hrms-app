@@ -1,39 +1,61 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { AppText, Button, CameraFrame, Header, Icon, Screen } from '../components';
+import { AppText, CameraFrame, CameraGate, FrontCamera, Header, Icon, Screen } from '../components';
 import { colors, radius, spacing } from '../theme';
-import { workLocation } from '../data/mock';
+import { useApp } from '../context/AppContext';
 
-// 6. Selfie attendance capture (mock viewfinder — no camera permission requested yet)
+// 6. Selfie attendance capture: live front camera only (no gallery access).
 export default function Selfie() {
   const { mode = 'in' } = useLocalSearchParams();
+  const { punchDraft, setPunchDraft } = useApp();
   const [flash, setFlash] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState(null);
+  const cam = useRef(null);
 
-  const capture = () => {
-    if (busy) return;
+  // A selfie only makes sense after the location step.
+  useEffect(() => {
+    if (!punchDraft) router.replace('/(tabs)');
+  }, [punchDraft]);
+
+  const capture = async () => {
+    if (busy || !ready) return;
     setBusy(true);
-    setFlash(true);
-    setTimeout(() => setFlash(false), 140);
-    setTimeout(() => { router.replace(`/verification?mode=${mode}`); }, 350);
+    setError(null);
+    try {
+      const selfie = await cam.current.capture();
+      setFlash(true);
+      setTimeout(() => setFlash(false), 140);
+      setPunchDraft((d) => ({ ...d, selfie }));
+      setTimeout(() => router.replace(`/verification?mode=${mode}`), 250);
+    } catch (e) {
+      setError(e.message || 'Could not take the photo. Please try again.');
+      setBusy(false);
+    }
   };
+
+  const place = punchDraft?.workplace?.name;
 
   return (
     <Screen header={<Header title={mode === 'out' ? 'Check-out selfie' : 'Check-in selfie'} subtitle="Step 2 of 3 · Selfie" />}>
-      <CameraFrame hint="Position your face inside the oval and look at the camera">
-        {flash ? <View style={styles.flash} pointerEvents="none" /> : null}
-      </CameraFrame>
-      <View style={styles.chips}>
-        <View style={styles.chip}><Icon name="location-outline" size={16} color={colors.success} /><AppText variant="caption" color={colors.text}>{workLocation.name}</AppText></View>
-        <View style={styles.chip}><Icon name="sunny-outline" size={16} color={colors.secondary} /><AppText variant="caption" color={colors.text}>Good lighting</AppText></View>
-      </View>
-      <View style={styles.shutterWrap}>
-        <Pressable onPress={capture} accessibilityRole="button" accessibilityLabel="Take selfie" accessibilityState={{ busy }} style={styles.shutterOuter}>
-          <View style={styles.shutterInner} />
-        </Pressable>
-        <AppText variant="small" style={{ marginTop: spacing.sm }}>Tap to capture</AppText>
-      </View>
+      <CameraGate>
+        <CameraFrame hint="Position your face inside the oval and look at the camera" cameraSlot={<FrontCamera ref={cam} onReady={() => setReady(true)} onError={(m) => setError(`Couldn't start the camera. ${m}`)} />}>
+          {flash ? <View style={styles.flash} pointerEvents="none" /> : null}
+        </CameraFrame>
+        <View style={styles.chips}>
+          <View style={styles.chip}><Icon name="location-outline" size={16} color={colors.success} /><AppText variant="caption" color={colors.text}>{place || 'Location captured'}</AppText></View>
+          <View style={styles.chip}><Icon name="sunny-outline" size={16} color={colors.secondary} /><AppText variant="caption" color={colors.text}>Good lighting</AppText></View>
+        </View>
+        {error ? <AppText variant="caption" color={colors.error} align="center" style={{ marginTop: spacing.md }}>{error}</AppText> : null}
+        <View style={styles.shutterWrap}>
+          <Pressable onPress={capture} disabled={!ready || busy} accessibilityRole="button" accessibilityLabel="Take selfie" accessibilityState={{ busy, disabled: !ready }} style={[styles.shutterOuter, (!ready || busy) && { opacity: 0.4 }]}>
+            <View style={styles.shutterInner} />
+          </Pressable>
+          <AppText variant="small" style={{ marginTop: spacing.sm }}>{ready ? 'Tap to capture' : 'Starting camera…'}</AppText>
+        </View>
+      </CameraGate>
     </Screen>
   );
 }

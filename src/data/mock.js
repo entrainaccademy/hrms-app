@@ -1,5 +1,5 @@
 // Mock data for UI preview only. Nothing here talks to a backend.
-import { addDays, startOfDay, toISODate, daysInMonth, minutesBetween } from '../utils/date';
+import { addDays, startOfDay, toISODate } from '../utils/date';
 
 export const CURRENCY = '₹';
 
@@ -79,68 +79,6 @@ export const buildInitialLeaves = () => {
       remarks: 'Team strength is below the minimum on the requested date. Please re-apply for another date.',
     },
   ];
-};
-
-// ---- Attendance history (deterministic pseudo-data) ----
-const holidays = { '01-01': "New Year's Day", '01-26': 'Republic Day', '08-15': 'Independence Day', '10-02': 'Gandhi Jayanti', '12-25': 'Christmas Day' };
-
-export const statusMeta = {
-  present: { label: 'Present', tone: 'success' },
-  late: { label: 'Late', tone: 'warning' },
-  absent: { label: 'Absent', tone: 'error' },
-  leave: { label: 'On leave', tone: 'info' },
-  holiday: { label: 'Holiday', tone: 'neutral' },
-  weekoff: { label: 'Weekly off', tone: 'neutral' },
-  upcoming: { label: 'Upcoming', tone: 'neutral' },
-};
-
-const at = (date, h, m) => new Date(date.getFullYear(), date.getMonth(), date.getDate(), h, m);
-
-export const getDayRecord = (date, leaves = [], todayRecord = null, now = new Date()) => {
-  const d = startOfDay(date);
-  const t = startOfDay(now);
-  const iso = toISODate(d);
-  const mmdd = iso.slice(5);
-
-  if (d > t) return { date: d, status: 'upcoming' };
-  if (d.getTime() === t.getTime() && todayRecord?.checkIn) {
-    const lateBy = Math.max(0, minutesBetween(at(d, shift.startHour, shift.startMinute + shift.graceMinutes), todayRecord.checkIn));
-    return {
-      date: d, status: lateBy > 0 ? 'late' : 'present', checkIn: todayRecord.checkIn, checkOut: todayRecord.checkOut,
-      minutes: todayRecord.checkOut ? minutesBetween(todayRecord.checkIn, todayRecord.checkOut) : null, lateBy,
-    };
-  }
-  if (holidays[mmdd]) return { date: d, status: 'holiday', note: holidays[mmdd] };
-  if (d.getDay() === 0) return { date: d, status: 'weekoff' };
-  const onLeave = leaves.find((l) => l.status === 'approved' && iso >= l.from && iso <= l.to);
-  if (onLeave) return { date: d, status: 'leave', note: onLeave.id };
-  if (d.getTime() === t.getTime()) return { date: d, status: 'upcoming', note: 'Not checked in yet' };
-
-  const n = (d.getDate() * 7 + (d.getMonth() + 1) * 3 + d.getFullYear()) % 13;
-  if (n === 0) return { date: d, status: 'absent' };
-  const late = n === 1 || n === 5;
-  const inMin = late ? 18 + (n * 3) % 20 : (n * 4) % 8 - 4; // minutes after / before shift start
-  const checkIn = at(d, shift.startHour, shift.startMinute + (late ? inMin : Math.abs(inMin)));
-  const checkOut = at(d, d.getDay() === 6 ? 14 : 18, d.getDay() === 6 ? 5 : 32 + (n % 6));
-  return { date: d, status: late ? 'late' : 'present', checkIn, checkOut, minutes: minutesBetween(checkIn, checkOut), lateBy: late ? inMin - shift.graceMinutes : 0 };
-};
-
-export const getMonthRecords = (monthDate, leaves, todayRecord, now = new Date()) => {
-  const total = daysInMonth(monthDate);
-  const out = [];
-  for (let i = 1; i <= total; i += 1) {
-    out.push(getDayRecord(new Date(monthDate.getFullYear(), monthDate.getMonth(), i), leaves, todayRecord, now));
-  }
-  return out;
-};
-
-export const summarise = (records) => {
-  const s = { present: 0, late: 0, absent: 0, leave: 0, holiday: 0, weekoff: 0 };
-  records.forEach((r) => { if (s[r.status] !== undefined) s[r.status] += 1; });
-  const worked = s.present + s.late;
-  const workingDays = worked + s.absent + s.leave;
-  s.percentage = workingDays ? Math.round((worked / workingDays) * 100) : 0;
-  return s;
 };
 
 // ---- Salary ----

@@ -39,13 +39,13 @@ export default function Profile() {
       <Card padded={false}>
         <ListRow
           icon="scan-outline"
-          title="Face profile"
-          subtitle={faceRegistered ? 'Registered' : 'Not registered yet'}
-          right={<StatusBadge label={faceRegistered ? 'Active' : 'Required'} tone={faceRegistered ? 'success' : 'warning'} />}
+          title="Selfie check-in"
+          subtitle={faceRegistered ? 'Setup completed on this device' : 'Not set up yet'}
+          right={<StatusBadge label={faceRegistered ? 'Ready' : 'Required'} tone={faceRegistered ? 'success' : 'warning'} />}
           onPress={() => router.push('/face-register')}
           last
         />
-      </Card>
+      </Card> 
 
       <SectionHeader title="More" />
       <Card padded={false}>

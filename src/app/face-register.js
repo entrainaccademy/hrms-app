@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { AppText, Button, CameraFrame, Card, EmptyState, Header, Icon, IconCircle, ProgressBar, Screen, StepList } from '../components';
-import { colors, radius, spacing } from '../theme';
+import { AppText, Button, CameraFrame, CameraGate, Card, EmptyState, FrontCamera, Header, Icon, IconCircle, ProgressBar, Screen } from '../components';
+import { colors, spacing } from '../theme';
 import { useApp } from '../context/AppContext';
 
 const POSES = [
@@ -16,25 +16,33 @@ const TIPS = [
   { icon: 'scan-outline', text: 'Keep your face inside the oval guide' },
 ];
 
-// 5. First-time face registration (simulated capture)
+// 5. First-time selfie setup. Live front camera; the practice photos are not stored or matched against anything.
 export default function FaceRegister() {
   const { mode } = useLocalSearchParams();
   const { setFaceRegistered } = useApp();
-  const [phase, setPhase] = useState('intro'); // intro | capture | processing | done
+  const [phase, setPhase] = useState('intro'); // intro | capture | done
   const [pose, setPose] = useState(0);
   const [flash, setFlash] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const cam = useRef(null);
 
-  useEffect(() => {
-    if (phase !== 'processing') return undefined;
-    const t = setTimeout(() => { setFaceRegistered(true); setPhase('done'); }, 2000);
-    return () => clearTimeout(t);
-  }, [phase, setFaceRegistered]);
-
-  const capture = () => {
-    setFlash(true);
-    setTimeout(() => setFlash(false), 140);
-    if (pose >= POSES.length - 1) setPhase('processing');
-    else setPose((p) => p + 1);
+  const capture = async () => {
+    if (busy || !ready) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await cam.current.capture({ practice: true });
+      setFlash(true);
+      setTimeout(() => setFlash(false), 140);
+      if (pose >= POSES.length - 1) { setFaceRegistered(true); setPhase('done'); }
+      else setPose((p) => p + 1);
+    } catch (e) {
+      setError(e.message || 'Could not take the photo. Please try again.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const finish = () => (mode ? router.replace(`/selfie?mode=${mode}`) : router.back());
@@ -51,9 +59,9 @@ export default function FaceRegister() {
       {phase === 'intro' ? (
         <View>
           <IconCircle name="scan-outline" size={72} style={{ marginTop: spacing.lg }} />
-          <AppText variant="h1" style={{ marginTop: spacing.xl }}>Register your face</AppText>
+          <AppText variant="h1" style={{ marginTop: spacing.xl }}>Set up your selfie</AppText>
           <AppText variant="small" style={{ marginTop: spacing.sm }}>
-            We'll take three quick photos to create your secure face profile. You'll use it to verify every check-in and check-out.
+            Take three quick practice photos to get comfortable framing your face. They stay on this device and are not saved.
           </AppText>
           <Card padded={false} style={{ marginTop: spacing.xl }}>
             {TIPS.map((t, i) => (
@@ -65,38 +73,30 @@ export default function FaceRegister() {
           </Card>
           <View style={styles.privacy}>
             <Icon name="shield-checkmark-outline" size={20} color={colors.success} />
-            <AppText variant="caption" style={{ flex: 1 }}>Your face data is used only for attendance verification.</AppText>
+            <AppText variant="caption" style={{ flex: 1 }}>Your live selfie is sent to HR with each check-in and check-out as attendance proof.</AppText>
           </View>
         </View>
       ) : null}
 
       {phase === 'capture' ? (
-        <View style={{ gap: spacing.lg }}>
-          <CameraFrame hint={POSES[pose].label}>
-            {flash ? <View style={styles.flash} pointerEvents="none" /> : null}
-          </CameraFrame>
-          <ProgressBar value={((pose) / POSES.length) * 100} color={colors.secondary} />
-          <View style={{ alignItems: 'center' }}>
-            <Pressable onPress={capture} accessibilityRole="button" accessibilityLabel={`Capture photo ${pose + 1}`} style={styles.shutterOuter}>
-              <View style={styles.shutterInner} />
-            </Pressable>
+        <CameraGate>
+          <View style={{ gap: spacing.lg }}>
+            <CameraFrame hint={POSES[pose].label} cameraSlot={<FrontCamera ref={cam} onReady={() => setReady(true)} onError={(m) => setError(`Couldn't start the camera. ${m}`)} />}>
+              {flash ? <View style={styles.flash} pointerEvents="none" /> : null}
+            </CameraFrame>
+            <ProgressBar value={(pose / POSES.length) * 100} color={colors.secondary} />
+            {error ? <AppText variant="caption" color={colors.error} align="center">{error}</AppText> : null}
+            <View style={{ alignItems: 'center' }}>
+              <Pressable onPress={capture} disabled={!ready || busy} accessibilityRole="button" accessibilityLabel={`Capture photo ${pose + 1}`} accessibilityState={{ disabled: !ready || busy }} style={[styles.shutterOuter, (!ready || busy) && { opacity: 0.4 }]}>
+                <View style={styles.shutterInner} />
+              </Pressable>
+            </View>
           </View>
-        </View>
-      ) : null}
-
-      {phase === 'processing' ? (
-        <View style={{ marginTop: spacing.huge }}>
-          <AppText variant="h2" align="center" style={{ marginBottom: spacing.xl }}>Creating your face profile</AppText>
-          <StepList steps={[
-            { label: 'Photos captured', state: 'done' },
-            { label: 'Checking image quality', state: 'done' },
-            { label: 'Saving secure profile', state: 'active' },
-          ]} />
-        </View>
+        </CameraGate>
       ) : null}
 
       {phase === 'done' ? (
-        <EmptyState icon="checkmark-circle-outline" tone="success" title="Face registered" message="Your face profile is ready. You can now check in with a quick selfie." style={{ marginTop: spacing.xxxl }} />
+        <EmptyState icon="checkmark-circle-outline" tone="success" title="You're all set" message="Your selfie is captured live at every check-in and check-out." style={{ marginTop: spacing.xxxl }} />
       ) : null}
     </Screen>
   );

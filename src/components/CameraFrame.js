@@ -3,13 +3,14 @@ import AppText from './AppText';
 import Icon from './Icon';
 import { colors, radius, spacing } from '../theme';
 
-// Mock viewfinder for the UI preview. No camera is opened in this phase.
-export default function CameraFrame({ hint, state = 'idle', children }) {
+// Viewfinder frame with the oval face guide. Pass a live camera as `cameraSlot`.
+export default function CameraFrame({ hint, state = 'idle', cameraSlot, children }) {
   const ring = state === 'success' ? colors.success : state === 'error' ? colors.error : colors.onPrimary;
   return (
-    <View style={styles.frame} accessible accessibilityLabel="Camera preview placeholder">
+    <View style={styles.frame} accessibilityLabel={cameraSlot ? 'Live front camera preview' : 'Camera preview placeholder'}>
+      {cameraSlot}
       <View style={[styles.oval, { borderColor: ring }]}>
-        <Icon name="person-outline" size={96} color="rgba(255,255,255,0.25)" />
+        {cameraSlot ? null : <Icon name="person-outline" size={96} color="rgba(255,255,255,0.25)" />}
       </View>
       {hint ? (
         <View style={styles.hint}>

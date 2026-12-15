@@ -1,7 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchMe, login as apiLogin, toUser } from '../api/auth';
 import { setUnauthorizedHandler } from '../api/client';
-import { clearToken, getToken, saveToken } from '../api/session';
+import { fetchMyAttendance } from '../api/attendance';
+import { clearToken, getFlag, getToken, saveToken, setFlag } from '../api/session';
+import { indexByDay, istDateKey, parseRecord, weeksOfMonth } from '../utils/attendance';
+import { addDays, toISODate } from '../utils/date';
 import { buildInitialLeaves, buildNotifications, mockUser, leaveTypes } from '../data/mock';
 
 const AppContext = createContext(null);
@@ -10,18 +13,31 @@ export function AppProvider({ children }) {
   const [user, setUser] = useState(null);
   const [booting, setBooting] = useState(true); // restoring a saved session
   const [authNotice, setAuthNotice] = useState(null); // message shown on the login screen
-  const [faceRegistered, setFaceRegistered] = useState(false);
-  const [today, setToday] = useState({ checkIn: null, checkOut: null });
+  const [faceRegistered, setFaceRegisteredState] = useState(false); // selfie guide completed on this device
+  // Attendance (real API): this month's records keyed by IST date, plus the in-progress check-in/out draft.
+  const [attMap, setAttMap] = useState({});
+  const [attLoading, setAttLoading] = useState(false);
+  const [attLoaded, setAttLoaded] = useState(false);
+  const [attError, setAttError] = useState(null);
+  const [loadedWeeks, setLoadedWeeks] = useState({}); // Sunday-start week key -> true once fetched
+  const [weekError, setWeekError] = useState(null);
+  const loadedRef = useRef({});
+  const inflight = useRef({});
+  // A punch recorded while a list request is in flight must not be overwritten by that (older) response.
+  const patchSeq = useRef(0);
+  const patchedAt = useRef({}); // day key -> patchSeq value when applyPunch last changed it
+  const todayKnown = useRef(false); // today's record already fetched (or punched): week requests can skip it
+  const [punchDraft, setPunchDraft] = useState(null); // { mode, latitude, longitude, accuracy, workplace, distance, selfie }
   const [leaves, setLeaves] = useState(buildInitialLeaves);
   const [notifications, setNotifications] = useState(buildNotifications);
   const [prefs, setPrefs] = useState({ push: true, reminders: true, biometricLock: false });
-  // UI-demo only: forces the result of the NEXT simulated check. One-shot.
-  const [nextOutcome, setNextOutcome] = useState('success'); // success | location_error | face_error
 
   // --- Authentication (real API) ---
   const endSession = useCallback(async (notice = null) => {
     await clearToken();
     setUser(null);
+    setAttMap({}); setAttLoaded(false); setAttError(null); setPunchDraft(null);
+    setLoadedWeeks({}); setWeekError(null); loadedRef.current = {}; inflight.current = {}; patchedAt.current = {}; todayKnown.current = false;
     setAuthNotice(notice);
   }, []);
 
@@ -59,27 +75,106 @@ export function AppProvider({ children }) {
   }, []);
   const logout = useCallback(() => endSession(null), [endSession]);
 
-  const outcomeRef = useRef(nextOutcome);
-  outcomeRef.current = nextOutcome;
-  // Stable. Returns true (once) if the forced outcome equals `kind`, then resets to 'success'.
-  const consumeOutcome = useCallback((kind) => {
-    if (outcomeRef.current !== kind) return false;
-    outcomeRef.current = 'success';
-    setNextOutcome('success');
-    return true;
+  // --- Attendance (real API) ---
+  // The list endpoint embeds each record's selfie images (~0.9 MB per record), so we never request a whole
+  // month at once and we keep only the light fields (see parseRecord).
+
+  // Today only: the single small request Home needs for its status card.
+  const refreshAttendance = useCallback(async () => {
+    setAttLoading(true);
+    setAttError(null);
+    try {
+      const todayKey = istDateKey(new Date());
+      const startedAt = patchSeq.current;
+      const list = await fetchMyAttendance({ from: todayKey, to: todayKey });
+      const days = indexByDay(list);
+      setAttMap((m) => {
+        if ((patchedAt.current[todayKey] || 0) > startedAt) return m; // punched meanwhile: keep the newer local record
+        const n = { ...m };
+        delete n[todayKey];
+        return { ...n, ...days };
+      });
+      todayKnown.current = true;
+      setAttLoaded(true);
+    } catch (e) {
+      setAttError(e.message);
+    } finally {
+      setAttLoading(false);
+    }
   }, []);
 
-  const recordCheckIn = useCallback(() => {
-    const now = new Date();
-    setToday({ checkIn: now, checkOut: null });
-    return now;
+  // One Sunday-start week per request; cached and de-duplicated. Resolves true when the week is available.
+  const loadWeek = useCallback((weekStartDate, { force = false } = {}) => {
+    const key = toISODate(weekStartDate);
+    if (!force && loadedRef.current[key]) return Promise.resolve(true);
+    if (inflight.current[key]) return inflight.current[key];
+    const p = (async () => {
+      const startedAt = patchSeq.current;
+      // Today's record is already known (and carries ~0.9 MB of selfies), so don't download it again.
+      const todayKey = istDateKey(new Date());
+      let lastDay = toISODate(addDays(weekStartDate, 6));
+      if (todayKnown.current && lastDay >= todayKey) lastDay = toISODate(addDays(new Date(todayKey + 'T00:00:00'), -1));
+      const list = key <= lastDay ? await fetchMyAttendance({ from: key, to: lastDay }) : [];
+      const days = indexByDay(list);
+      setAttMap((m) => {
+        const n = { ...m };
+        for (let i = 0; i < 7; i += 1) {
+          const dk = toISODate(addDays(weekStartDate, i));
+          if (dk > lastDay) continue; // not covered by this request (today): leave as is
+          if ((patchedAt.current[dk] || 0) > startedAt) { delete days[dk]; continue; } // keep newer local punch
+          delete n[dk];
+        }
+        return { ...n, ...days };
+      });
+      loadedRef.current[key] = true;
+      setLoadedWeeks((w) => ({ ...w, [key]: true }));
+      setWeekError(null);
+      return true;
+    })().finally(() => { delete inflight.current[key]; });
+    inflight.current[key] = p;
+    return p;
   }, []);
-  const recordCheckOut = useCallback(() => {
-    const now = new Date();
-    setToday((t) => ({ ...t, checkOut: now }));
-    return now;
+
+  // Loads the weeks of a month one after another (newest first), skipping cached weeks.
+  // Pass a { cancelled } token to stop early (screen left / month changed). Stops at the first failure.
+  const loadMonthWeeks = useCallback(async (monthDate, token = { cancelled: false }) => {
+    for (const w of weeksOfMonth(monthDate)) {
+      if (token.cancelled) return;
+      try {
+        await loadWeek(w);
+      } catch (e) {
+        if (!token.cancelled) setWeekError(e.message);
+        return;
+      }
+    }
+  }, [loadWeek]);
+
+  // Load today's attendance once signed in.
+  useEffect(() => {
+    if (user) refreshAttendance();
+  }, [user, refreshAttendance]);
+
+  // Called with the API's attendance object after a successful check-in / check-out. No refetch needed.
+  const applyPunch = useCallback((apiRecord) => {
+    const p = parseRecord(apiRecord);
+    patchSeq.current += 1;
+    patchedAt.current[p.key] = patchSeq.current;
+    todayKnown.current = true;
+    setAttMap((m) => ({ ...m, [p.key]: p }));
+    return p;
   }, []);
-  const resetToday = useCallback(() => setToday({ checkIn: null, checkOut: null }), []);
+
+  // Selfie guide flag is remembered per employee on this device.
+  useEffect(() => {
+    let alive = true;
+    if (user) getFlag(`mireva_selfie_guide_${user._id}`).then((v) => { if (alive) setFaceRegisteredState(v); });
+    else setFaceRegisteredState(false);
+    return () => { alive = false; };
+  }, [user]);
+  const setFaceRegistered = useCallback((v) => {
+    setFaceRegisteredState(v);
+    if (user) setFlag(`mireva_selfie_guide_${user._id}`, v);
+  }, [user]);
 
   const addLeave = useCallback((leave) => {
     const id = `L-${1043 + Math.floor(Math.random() * 900)}`;
@@ -102,15 +197,17 @@ export function AppProvider({ children }) {
     [leaves],
   );
 
+  const todayRecord = attMap[istDateKey(new Date())] || null;
+  const today = useMemo(() => ({ checkIn: todayRecord?.checkIn || null, checkOut: todayRecord?.checkOut || null }), [todayRecord]);
   const attendanceStatus = today.checkOut ? 'checked_out' : today.checkIn ? 'checked_in' : 'not_checked_in';
 
   const value = {
     user, booting, authNotice, setAuthNotice, login, logout, faceRegistered, setFaceRegistered,
-    today, attendanceStatus, recordCheckIn, recordCheckOut, resetToday,
+    today, todayRecord, attendanceStatus, attMap, attLoading, attLoaded, attError, loadedWeeks, weekError, setWeekError, refreshAttendance, loadWeek, loadMonthWeeks, applyPunch, punchDraft, setPunchDraft,
     leaves, addLeave, cancelLeave, balances,
     notifications, markAllRead, markRead, clearNotifications, restoreNotifications,
     unreadCount: notifications.filter((n) => !n.read).length,
-    prefs, setPrefs, nextOutcome, setNextOutcome, consumeOutcome,
+    prefs, setPrefs,
   };
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

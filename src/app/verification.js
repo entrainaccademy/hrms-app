@@ -1,89 +1,103 @@
-import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { AppText, Button, Card, ErrorState, Header, InfoRow, EmptyState, Screen, StepList } from '../components';
-import { colors, spacing } from '../theme';
+import { AppText, Button, Card, EmptyState, ErrorState, Header, InfoRow, Screen, StepList } from '../components';
+import { spacing } from '../theme';
 import { useApp } from '../context/AppContext';
-import { workLocation } from '../data/mock';
+import { punch } from '../api/attendance';
+import { formatDistance } from '../utils/geo';
 
-// 7. Face verification status (simulated result)
+// 7. Submission status. The selfie and GPS position are sent to the server, which checks the
+// work-zone radius and records attendance. No face matching happens anywhere in the app.
 export default function Verification() {
   const { mode = 'in' } = useLocalSearchParams();
-  const { consumeOutcome, recordCheckIn, recordCheckOut } = useApp();
-  const [phase, setPhase] = useState('verifying'); // verifying | match | mismatch
-  const [step, setStep] = useState(0);
+  const { punchDraft, setPunchDraft, applyPunch, refreshAttendance } = useApp();
+  const [phase, setPhase] = useState('sending'); // sending | done | failed
+  const [failure, setFailure] = useState(null); // { title, message, kind }
+  const [saved, setSaved] = useState(null); // parsed record
   const [attempt, setAttempt] = useState(0);
-  const recorded = useRef(false);
+  const inFlight = useRef(false);
+  const draft = useRef(punchDraft);
+  if (punchDraft) draft.current = punchDraft;
 
-  useEffect(() => {
-    setPhase('verifying');
-    setStep(0);
-    recorded.current = false;
-    const a = setTimeout(() => setStep(1), 900);
-    const b = setTimeout(() => setStep(2), 1700);
-    const c = setTimeout(() => setPhase(consumeOutcome('face_error') ? 'mismatch' : 'match'), 2400);
-    return () => [a, b, c].forEach(clearTimeout);
-  }, [attempt, consumeOutcome]);
+  const send = useCallback(async () => {
+    const d = draft.current;
+    if (!d || !d.selfie) { router.replace('/(tabs)'); return; }
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setPhase('sending');
+    try {
+      const record = await punch(mode, { latitude: d.latitude, longitude: d.longitude, selfie: d.selfie });
+      setSaved(applyPunch(record));
+      setPhase('done');
+    } catch (e) {
+      if (e.status === 401) return; // session ended; the auth guard takes over
+      let f = { title: "Couldn't record attendance", message: e.message, kind: 'other' };
+      if (e.status === 403) f = { title: "You're outside the work zone", message: e.message || 'Move closer to your workplace and try again.', kind: 'zone' };
+      else if (e.status === 409) { f = { title: mode === 'out' ? 'Check-out not possible' : 'Already checked in', message: e.message, kind: 'conflict' }; refreshAttendance(); }
+      else if (e.status === 400) f = { title: 'Attendance unavailable', message: e.message || 'No workplace has been configured yet. Please contact HR.', kind: 'config' };
+      else if (e.code === 'timeout' || e.code === 'network') f = { title: "Couldn't confirm your attendance", message: `${e.message} Open Home to see whether it was recorded before trying again.`, kind: 'network' };
+      setFailure(f);
+      setPhase('failed');
+    } finally {
+      inFlight.current = false;
+    }
+  }, [mode, applyPunch, refreshAttendance]);
+
+  useEffect(() => { send(); }, [attempt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const finish = () => {
-    if (!recorded.current) {
-      recorded.current = true;
-      if (mode === 'out') recordCheckOut(); else recordCheckIn();
-    }
+    setPunchDraft(null);
     router.replace(mode === 'out' ? '/checkout-success' : '/checkin-success');
   };
+  const goHome = () => { setPunchDraft(null); router.dismissTo('/(tabs)'); };
 
   const steps = [
-    { label: 'Detecting face', state: step > 0 ? 'done' : 'active' },
-    { label: 'Matching with your profile', state: step > 1 ? 'done' : step === 1 ? 'active' : 'pending' },
-    { label: 'Confirming liveness', state: step > 2 || phase !== 'verifying' ? 'done' : step === 2 ? 'active' : 'pending' },
+    { label: 'Selfie captured', state: 'done' },
+    { label: 'Sending to the HR system', state: 'active' },
+    { label: mode === 'out' ? 'Recording check-out' : 'Recording check-in', state: 'pending' },
   ];
-  if (phase === 'mismatch') { steps[1].state = 'error'; steps[2].state = 'pending'; }
 
   return (
     <Screen
-      header={<Header title="Face verification" subtitle="Step 3 of 3 · Verify" showBack={phase !== 'verifying'} />}
+      header={<Header title="Submit attendance" subtitle="Step 3 of 3 · Submit" showBack={phase === 'failed'} />}
       footer={
-        phase === 'match' ? <Button title={mode === 'out' ? 'Confirm check-out' : 'Confirm check-in'} icon="checkmark-outline" onPress={finish} />
-          : phase === 'mismatch' ? (<><Button title="Retake selfie" icon="camera-outline" onPress={() => router.replace(`/selfie?mode=${mode}`)} /><Button title="Verify again" variant="secondary" onPress={() => setAttempt((a) => a + 1)} /><Button title="Cancel" variant="ghost" onPress={() => router.dismissTo('/(tabs)')} /></>)
-            : null
+        phase === 'done' ? <Button title="Continue" icon="checkmark-outline" onPress={finish} />
+          : phase === 'failed' ? (
+            failure.kind === 'conflict' || failure.kind === 'config'
+              ? <Button title="Back to home" onPress={goHome} />
+              : (<>
+                {failure.kind === 'zone'
+                  ? <Button title="Check location again" icon="location-outline" onPress={() => router.replace(`/location-check?mode=${mode}`)} />
+                  : <Button title="Try again" icon="refresh-outline" onPress={() => setAttempt((a) => a + 1)} />}
+                <Button title="Retake selfie" variant="secondary" onPress={() => router.replace(`/selfie?mode=${mode}`)} />
+                <Button title="Cancel" variant="ghost" onPress={goHome} />
+              </>)
+          ) : null
       }
     >
-      {phase === 'verifying' ? (
+      {phase === 'sending' ? (
         <View style={{ marginTop: spacing.huge }}>
-          <AppText variant="h2" align="center" accessibilityLiveRegion="polite">Verifying your face</AppText>
+          <AppText variant="h2" align="center" accessibilityLiveRegion="polite">Submitting your attendance</AppText>
           <AppText variant="small" align="center" style={{ marginTop: spacing.xs, marginBottom: spacing.xxl }}>Hold on, this will only take a few seconds.</AppText>
           <View style={{ alignSelf: 'center' }}><StepList steps={steps} /></View>
         </View>
       ) : null}
 
-      {phase === 'match' ? (
+      {phase === 'done' && saved ? (
         <View>
-          <EmptyState icon="checkmark-circle-outline" tone="success" title="Face verified" message="Your selfie matches your registered profile." style={{ marginTop: spacing.xl }} />
+          <EmptyState icon="checkmark-circle-outline" tone="success" title={mode === 'out' ? 'Check-out recorded' : 'Check-in recorded'} message="Your attendance was saved and your selfie was sent to HR." style={{ marginTop: spacing.xl }} />
           <Card padded={false}>
-            <InfoRow label="Match confidence" value="98%" valueColor={colors.success} />
-            <InfoRow label="Location" value={workLocation.name} />
-            <InfoRow label="Liveness check" value="Passed" last />
+            <InfoRow label="Workplace" value={saved.workplaceName || '—'} />
+            {saved.distanceMeters != null ? <InfoRow label="Distance" value={formatDistance(saved.distanceMeters)} /> : null}
+            <InfoRow label="Selfie" value="Received" last />
           </Card>
         </View>
       ) : null}
 
-      {phase === 'mismatch' ? (
-        <View>
-          <ErrorState
-            icon="close-circle-outline"
-            title="Face not recognised"
-            message="We couldn't match your selfie to your registered face. Make sure you're in good light, without a mask or sunglasses, and try again."
-            actionLabel={null}
-            style={{ marginTop: spacing.xl }}
-          />
-          <Card padded={false}>
-            <InfoRow label="Match confidence" value="41%" valueColor={colors.error} />
-            <InfoRow label="Required" value="85% or higher" last />
-          </Card>
-        </View>
+      {phase === 'failed' ? (
+        <ErrorState icon="close-circle-outline" title={failure.title} message={failure.message} actionLabel={null} style={{ marginTop: spacing.xl }} />
       ) : null}
     </Screen>
   );
 }
-
