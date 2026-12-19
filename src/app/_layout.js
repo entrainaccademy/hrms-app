@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { Stack, router, usePathname } from 'expo-router';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AppLock, TopToast } from '../components';
+import { AppLock, BottomToast, TopToast } from '../components';
 import { AppProvider, useApp } from '../context/AppContext';
 import { colors } from '../theme';
 
@@ -22,6 +22,12 @@ function LiveToast() {
   return <TopToast toast={liveToast} onDone={dismissLiveToast} offsetTop={insets.top} />;
 }
 
+function Snack() {
+  const { snack, dismissSnack } = useApp();
+  const insets = useSafeAreaInsets();
+  return <BottomToast toast={snack} onDone={dismissSnack} offsetBottom={insets.bottom} />;
+}
+
 export default function RootLayout() {
   return (
     <SafeAreaProvider>
@@ -33,6 +39,7 @@ export default function RootLayout() {
           <Stack.Screen name="(tabs)" options={{ animation: 'fade', gestureEnabled: false }} />
         </Stack>
         <LiveToast />
+        <Snack />
         <AppLock />
       </AppProvider>
     </SafeAreaProvider>

@@ -46,6 +46,9 @@ export function AppProvider({ children }) {
   const [leaveStatus, setLeaveStatus] = useState({ loading: false, loaded: false, error: null });
   const [notifications, setNotifications] = useState([]); // real list from GET /notifications
   const [notifStatus, setNotifStatus] = useState({ loading: false, loaded: false });
+  const [snack, setSnack] = useState(null); // { id, message } simple black bottom message
+  const showSnack = useCallback((message) => setSnack({ id: Date.now(), message }), []);
+  const dismissSnack = useCallback(() => setSnack(null), []);
   const [liveToast, setLiveToast] = useState(null); // { id, message, tone } shown at the top for 3 s
   const seenToasts = useRef(new Set()); // notification keys already announced (no duplicate popups)
   const [prefs, setPrefs] = useState({ push: true, reminders: true, biometricLock: false });
@@ -313,10 +316,16 @@ export function AppProvider({ children }) {
       refreshAttendance, loadLeave, loadWeek, loadNotifications,
       isWeekLoaded: (key) => !!loadedRef.current[key],
       announce: (p) => {
-        const id = String(p.key || `${p.at}-${p.title}`);
+        // Contract payload is { title, body, data }; older flat fields (key, status, message, at) are still accepted.
+        const d = (p.data && typeof p.data === 'object') ? p.data : {};
+        const title = p.title || d.title || '';
+        const text = `${title} ${p.body || ''} ${p.message || ''}`;
+        const status = p.status || d.status || (/reject|declin/i.test(text) ? 'rejected' : /approv/i.test(text) ? 'approved' : '');
+        const id = String(p.key || d.key || d.id || d.notificationId || `${p.at || d.at || ''}-${title}-${p.body || ''}`);
         if (seenToasts.current.has(id)) return; // duplicate delivery (e.g. after a reconnect)
         seenToasts.current.add(id);
-        setLiveToast({ id, tone: p.status === 'rejected' ? 'error' : p.status === 'approved' ? 'success' : 'info', message: p.message || p.title || 'New notification' });
+        const message = p.message || (title && p.body ? `${title}: ${p.body}` : title || p.body) || 'New notification';
+        setLiveToast({ id, tone: status === 'rejected' ? 'error' : status === 'approved' ? 'success' : 'info', message });
       },
     };
   });
@@ -372,7 +381,7 @@ export function AppProvider({ children }) {
     user: fullUser, photoUri, saveProfilePhoto, removeProfilePhoto, profileStatus, loadProfile, booting, authNotice, setAuthNotice, login, logout, faceRegistered, setFaceRegistered, enrollment, setEnrollment, refreshEnrollment,
     today, todayRecord, attendanceStatus, attMap, attLoading, attLoaded, attError, loadedWeeks, weekError, setWeekError, refreshAttendance, loadWeek, loadMonthWeeks, applyPunch, punchDraft, setPunchDraft,
     leaves, leaveTypes, leaveStatus, loadLeave, applyLeave, cancelLeave, leaveSummary,
-    notifications, notifStatus, liveToast, dismissLiveToast, markAllRead, markRead, clearNotifications, loadNotifications,
+    snack, showSnack, dismissSnack, notifications, notifStatus, liveToast, dismissLiveToast, markAllRead, markRead, clearNotifications, loadNotifications,
     unreadCount: notifications.filter((n) => !n.read).length,
     prefs, setPrefs, lockReady, setAppLock,
   };

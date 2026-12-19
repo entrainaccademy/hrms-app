@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
-import { AppText, DatePickerModal, ErrorState, LoadingState, Header, Icon, PunchRequestSheet, Screen, StatusBadge, TopToast } from '../components';
+import { AppText, DatePickerModal, ErrorState, LoadingState, Header, Icon, PunchRequestSheet, Screen, StatusBadge } from '../components';
 import { colors, radius, spacing } from '../theme';
 import { useApp } from '../context/AppContext';
 import { dayRecord, weekStart } from '../utils/attendance';
@@ -47,17 +47,16 @@ function ActivityRow({ icon, tone, label, value, badge, last }) {
 // Details of one attendance day, opened from the Attendance calendar.
 export default function AttendanceDay() {
   const { date: dateParam } = useLocalSearchParams();
-  const { attMap, loadedWeeks, loadWeek, user } = useApp();
+  const { attMap, loadedWeeks, loadWeek, user, showSnack } = useApp();
   const [now, setNow] = useState(new Date());
   const [date, setDate] = useState(() => (dateParam ? parseISODate(String(dateParam)) : startOfDay(new Date())));
   const [picker, setPicker] = useState(false);
   const [sheet, setSheet] = useState(false);
-  const [toast, setToast] = useState(null);
   const sendRequest = async ({ type, time, reason }) => {
     const h24 = (time.h % 12) + (time.ap === 'PM' ? 12 : 0);
     await createPunchRequest({ date: toISODate(date), type, time: `${pad(h24)}:${pad(time.m)}`, reason });
     setSheet(false);
-    setToast({ id: Date.now(), message: 'Request sent to HR' });
+    showSnack('Request has been successfully submitted');
   };
 
   // Punch in / punch out come from GET /api/attendance/me. The calendar already loaded its weeks; a date picked
@@ -99,7 +98,6 @@ export default function AttendanceDay() {
             </Pressable>
           )}
         />
-        <TopToast toast={toast} onDone={() => setToast(null)} />
       </>}
     >
       <Pressable onPress={() => setPicker(true)} accessibilityRole="button" accessibilityLabel={`Date ${shortDate(date)}. Change date`} style={styles.datePill}>

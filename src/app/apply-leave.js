@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
-import { AppText, Button, Card, DatePickerModal, EmptyState, ErrorState, Header, Icon, IconCircle, Input, LoadingState, Screen, SwitchRow } from '../components';
+import { AppText, Button, Card, DatePickerModal, ErrorState, Header, Icon, IconCircle, Input, LoadingState, Screen, SwitchRow } from '../components';
 import { colors, radius, spacing } from '../theme';
 import { useApp } from '../context/AppContext';
 import { formatShortDate, startOfDay, toISODate } from '../utils/date';
@@ -9,10 +9,11 @@ import { estimateLeaveDays, formatDays, typeIcon, typeLabel } from '../utils/lea
 
 // 12. Apply leave
 export default function ApplyLeave() {
-  const { leaveTypes, leaveStatus, loadLeave, applyLeave } = useApp();
+  const { leaveTypes, leaveStatus, loadLeave, applyLeave, showSnack } = useApp();
   const types = leaveTypes.filter((t) => t.isActive !== false);
   const [picked, setPicked] = useState(null);
-  const type = picked || (types.length ? types[0]._id : null); // the first type is preselected
+  const type = picked; // the employee must choose a leave type
+  const pickedType = types.find((t) => t._id === type);
   const [from, setFrom] = useState(null);
   const [to, setTo] = useState(null);
   const [half, setHalf] = useState(false);
@@ -21,7 +22,7 @@ export default function ApplyLeave() {
   const [picker, setPicker] = useState(null); // 'from' | 'to'
   const [errors, setErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
-  const [created, setCreated] = useState(null);
+  const [typeOpen, setTypeOpen] = useState(false);
 
   const days = from && to ? estimateLeaveDays(from, to, half) : 0;
   const today = startOfDay(new Date());
@@ -41,27 +42,15 @@ export default function ApplyLeave() {
     setSubmitting(true);
     try {
       // A half day ends at midday of the last day selected (the HRMS allows one session for a single date)
-      const item = await applyLeave({ leaveType: type, startDate: toISODate(from), endDate: toISODate(to), reason: fullReason, ...(half ? { endSession: 'forenoon' } : {}) });
-      setCreated(item);
+      await applyLeave({ leaveType: type, startDate: toISODate(from), endDate: toISODate(to), reason: fullReason, ...(half ? { endSession: 'forenoon' } : {}) });
+      showSnack('Leave request has been submitted');
+      router.back();
     } catch (err) {
       if (err.status !== 401) setErrors({ api: err.message || 'Could not send your request. Please try again.' });
     } finally {
       setSubmitting(false);
     }
   };
-
-  if (created) {
-    return (
-      <Screen
-        footer={(<>
-          <Button title="View request" onPress={() => router.replace(`/leave/${created.id}`)} />
-          <Button title="Back to leave" variant="secondary" onPress={() => router.replace('/(tabs)/leave')} />
-        </>)}
-      >
-        <EmptyState icon="checkmark-circle-outline" tone="success" title="Request submitted" message={`Your leave request ${created.ref} (${formatDays(created.days)} day${created.days === 1 ? '' : 's'}) has been sent for approval.`} style={{ marginTop: spacing.huge }} />
-      </Screen>
-    );
-  }
 
   const dateField = (key, label, value) => (
     <View style={{ flex: 1 }}>
@@ -84,21 +73,32 @@ export default function ApplyLeave() {
       {!types.length && !leaveStatus.loading ? (
         <ErrorState title={leaveStatus.error ? "Couldn't load leave types" : 'No leave types available'} message={leaveStatus.error || 'HR has not set up any leave types yet.'} actionLabel="Try again" onAction={loadLeave} />
       ) : null}
-      <View style={{ gap: spacing.sm }}>
-        {types.map((b) => {
-          const on = b._id === type;
-          return (
-            <Pressable key={b._id} onPress={() => setPicked(b._id)} accessibilityRole="radio" accessibilityState={{ selected: on }} style={[styles.type, on && styles.typeOn]}>
-              <IconCircle name={typeIcon(b.name)} size={38} />
-              <View style={{ flex: 1 }}>
-                <AppText variant="bodyStrong">{typeLabel(b.name)}</AppText>
-                <AppText variant="caption">{b.isPaid === false ? 'Unpaid (loss of pay)' : 'Paid leave'}</AppText>
-              </View>
-              <Icon name={on ? 'radio-button-on-outline' : 'radio-button-off-outline'} size={22} color={on ? colors.primary : colors.borderStrong} />
-            </Pressable>
-          );
-        })}
-      </View>
+      {types.length ? (
+        <>
+          <Pressable onPress={() => setTypeOpen((o) => !o)} accessibilityRole="button" accessibilityLabel={`Leave type: ${pickedType ? typeLabel(pickedType.name) : 'not selected'}`} accessibilityState={{ expanded: typeOpen }} style={[styles.dateBtn, errors.api && !type && { borderColor: colors.error }]}>
+            {pickedType ? <IconCircle name={typeIcon(pickedType.name)} size={30} /> : <Icon name="list-outline" size={20} color={colors.textMuted} />}
+            <AppText variant="body" color={pickedType ? colors.text : colors.placeholder} style={{ flex: 1 }}>{pickedType ? typeLabel(pickedType.name) : 'Choose leave type'}</AppText>
+            <Icon name={typeOpen ? 'chevron-up-outline' : 'chevron-down-outline'} size={18} color={colors.textMuted} />
+          </Pressable>
+          {typeOpen ? (
+            <View style={styles.menu}>
+              {types.map((b, i) => {
+                const on = b._id === type;
+                return (
+                  <Pressable key={b._id} onPress={() => { setPicked(b._id); setTypeOpen(false); setErrors((e) => ({ ...e, api: undefined })); }} accessibilityRole="radio" accessibilityState={{ selected: on }} style={[styles.option, i > 0 && styles.optionDivider]}>
+                    <IconCircle name={typeIcon(b.name)} size={34} />
+                    <View style={{ flex: 1 }}>
+                      <AppText variant="bodyStrong">{typeLabel(b.name)}</AppText>
+                      <AppText variant="caption">{b.isPaid === false ? 'Unpaid (loss of pay)' : 'Paid leave'}</AppText>
+                    </View>
+                    {on ? <Icon name="checkmark-outline" size={20} color={colors.primary} /> : null}
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
+        </>
+      ) : null}
 
       <View style={styles.dates}>
         {dateField('from', 'From', from)}
@@ -139,6 +139,9 @@ export default function ApplyLeave() {
 }
 
 const styles = StyleSheet.create({
+  menu: { marginTop: spacing.xs, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, overflow: 'hidden' },
+  option: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md, minHeight: 56 },
+  optionDivider: { borderTopWidth: 1, borderTopColor: colors.border },
   type: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, minHeight: 64 },
   typeOn: { borderColor: colors.primary, borderWidth: 1.5 },
   dates: { flexDirection: 'row', gap: spacing.md, marginTop: spacing.xl },
