@@ -50,31 +50,6 @@ export const upcomingShiftChanges = [
   { id: 's1', title: 'Evening Shift cover', date: addDays(startOfDay(new Date()), 9), time: '12:00 PM – 09:00 PM', note: 'Requested by Store Manager' },
 ];
 
-// ---- Salary ----
-export const buildSalarySlips = (now = new Date()) => {
-  const out = [];
-  const names = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-  for (let i = 1; i <= 6; i += 1) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    const bump = (6 - i) * 250;
-    const basic = 24000 + bump, hra = 9600, allowances = 4200, bonus = i === 1 ? 3000 : 0;
-    const pf = 2880, tax = 1450, pt = 200;
-    const gross = basic + hra + allowances + bonus;
-    const deductions = pf + tax + pt;
-    out.push({
-      id: `slip-${d.getFullYear()}-${d.getMonth() + 1}`,
-      label: `${names[d.getMonth()]} ${d.getFullYear()}`,
-      short: `${names[d.getMonth()].slice(0, 3)} ${String(d.getFullYear()).slice(2)}`,
-      earnings: [['Basic salary', basic], ['House rent allowance', hra], ['Special allowances', allowances], ...(bonus ? [['Performance bonus', bonus]] : [])],
-      deductionItems: [['Provident fund', pf], ['Income tax (TDS)', tax], ['Professional tax', pt]],
-      gross, deductions, net: gross - deductions,
-      paidOn: new Date(d.getFullYear(), d.getMonth() + 1, 1),
-      daysPaid: 30,
-    });
-  }
-  return out;
-};
-
 // ---- Notifications ----
 export const buildNotifications = (now = new Date()) => {
   const ago = (min) => new Date(now.getTime() - min * 60000);

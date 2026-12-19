@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Image, StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
 import { AppText, Button, Icon, Input, Screen } from '../components';
 import { colors, radius, spacing } from '../theme';
@@ -36,16 +36,13 @@ export default function Login() {
 
   return (
     <Screen edges={['top', 'bottom']} contentStyle={styles.content}>
-      <View style={styles.brand}>
-        <View style={styles.mark}><AppText style={styles.markText}>M</AppText></View>
-        <View>
-          <AppText style={styles.word}>MIREVA</AppText>
-          <AppText variant="overline" color={colors.secondary}>Staff</AppText>
-        </View>
+      <View style={styles.brand} accessibilityRole="header" accessibilityLabel="Mireva Staff">
+        <Image source={require('../../assets/logo.png')} style={styles.logo} resizeMode='contain' accessible={false} />
+        <AppText style={styles.sub}>STAFF</AppText>
       </View>
 
-      <AppText variant="h1" accessibilityRole="header" style={{ marginTop: spacing.xxxl }}>Welcome back</AppText>
-      <AppText variant="small" style={{ marginTop: spacing.xs }}>Sign in with your work email and password to continue.</AppText>
+      <AppText variant="h2" accessibilityRole="header" style={{ marginTop: spacing.xxxl }}>Login</AppText>
+      <AppText variant="small" style={{ marginTop: spacing.xs }}>Sign in to your staff account</AppText>
 
       {(formError || authNotice) ? (
         <View style={styles.banner} accessibilityLiveRegion="assertive">
@@ -56,33 +53,30 @@ export default function Login() {
 
       <View style={styles.form}>
         <Input
-          label="Email" icon="mail-outline" placeholder="name@company.com" value={empId}
+          accessibilityLabel="Email" icon="mail-outline" placeholder="Email" value={empId}
           onChangeText={setEmpId} error={errors.empId} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" autoComplete="email"
           returnKeyType="next" onSubmitEditing={() => pwRef.current?.focus()} blurOnSubmit={false}
         />
         <Input
-          ref={pwRef} label="Password" icon="lock-closed-outline" placeholder="Enter password" value={password}
+          ref={pwRef} accessibilityLabel="Password" icon="lock-closed-outline" placeholder="Password" value={password}
           onChangeText={setPassword} autoCapitalize="none" autoCorrect={false} error={errors.password} secureTextEntry returnKeyType="done" onSubmitEditing={submit}
         />
-        <View style={{ alignSelf: 'flex-end' }}>
-          <Button title="Forgot password?" variant="ghost" onPress={() => setFormError('Please contact your HR administrator to reset your password.')} style={styles.forgot} />
-        </View>
-        <Button title="Sign in" icon="log-in-outline" onPress={submit} loading={loading} />
+        <Button title="Sign In" onPress={submit} loading={loading} style={{ marginTop: spacing.sm }} />
+        <Button title="Forgot Password?" variant="ghost" onPress={() => setFormError('Please contact your HR administrator to reset your password.')} style={styles.forgot} />
       </View>
 
       <View style={{ flex: 1 }} />
-      <AppText variant="caption" align="center" style={{ marginTop: spacing.xxl }}>Mireva Staff · v1.0.0</AppText>
+      <AppText variant="caption" align="center" style={{ marginTop: spacing.xxl }}>v1.0.0</AppText>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
   content: { flexGrow: 1, paddingTop: spacing.xxxl, paddingBottom: spacing.xl },
-  brand: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  mark: { width: 48, height: 48, borderRadius: radius.md, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
-  markText: { fontSize: 26, lineHeight: 32, fontWeight: '300', color: colors.onPrimary },
-  word: { fontSize: 20, lineHeight: 24, fontWeight: '700', letterSpacing: 4, color: colors.primary },
+  brand: { alignItems: 'center', marginTop: spacing.xl },
+  logo: { width: 96, height: 131 },
+  sub: { fontSize: 12, lineHeight: 18, fontWeight: '400', letterSpacing: 5, color: colors.secondary, paddingLeft: 5, marginTop: spacing.sm },
   form: { marginTop: spacing.xxl, gap: spacing.lg },
-  forgot: { minHeight: 40, paddingHorizontal: 0 },
+  forgot: { minHeight: 40 },
   banner: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center', backgroundColor: colors.errorSoft, borderRadius: radius.md, padding: spacing.md, marginTop: spacing.lg },
 });

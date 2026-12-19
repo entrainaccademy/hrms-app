@@ -3,15 +3,15 @@ import AppText from './AppText';
 import IconCircle from './IconCircle';
 import { colors, layout, radius, spacing } from '../theme';
 
-export function Chip({ label, selected, onPress, icon }) {
+export function Chip({ label, selected, onPress, icon, compact = false }) {
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
       accessibilityState={{ selected }}
-      style={[styles.chip, selected && styles.chipSelected]}
+      style={[styles.chip, compact && styles.chipCompact, selected && styles.chipSelected]}
     >
-      <AppText variant="smallStrong" color={selected ? colors.onPrimary : colors.text}>{label}</AppText>
+      <AppText variant="smallStrong" color={selected ? colors.onPrimary : colors.text} style={compact ? styles.chipText : undefined}>{label}</AppText>
     </Pressable>
   );
 }
@@ -48,6 +48,8 @@ const styles = StyleSheet.create({
     minHeight: 40, paddingHorizontal: spacing.lg, borderRadius: radius.pill, borderWidth: 1,
     borderColor: colors.borderStrong, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center',
   },
+  chipCompact: { minHeight: 30, paddingVertical: 4, paddingHorizontal: spacing.md },
+  chipText: { fontSize: 12, lineHeight: 16, fontWeight: '500' },
   chipSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: layout.touchTarget + 8, paddingVertical: spacing.md, paddingHorizontal: spacing.lg },
   divider: { borderBottomWidth: 1, borderBottomColor: colors.border },

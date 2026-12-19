@@ -40,11 +40,19 @@
         }
       ],
       [
+        "expo-image-picker",
+        {
+          "photosPermission": "Mireva Staff lets you choose a profile photo from your gallery. The photo stays on this phone.",
+          "cameraPermission": "Mireva Staff lets you take a profile photo. The photo stays on this phone."
+        }
+      ],
+      [
         "expo-location",
         {
           "locationWhenInUsePermission": "Mireva Staff uses your location to confirm you are at your workplace when you check in or out."
         }
-      ]
+      ],
+      "expo-sharing"
     ],
     "extra": {
       "router": {

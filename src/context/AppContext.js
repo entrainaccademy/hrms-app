@@ -1,19 +1,26 @@
+import { AppState } from 'react-native';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { File, Paths } from 'expo-file-system';
+import { fetchEmployee, toProfile } from '../api/employees';
 import { fetchMe, login as apiLogin, toUser } from '../api/auth';
 import { setUnauthorizedHandler } from '../api/client';
 import { fetchMyAttendance } from '../api/attendance';
 import { fetchEnrollment } from '../api/face';
 import { clearToken, getFlag, getToken, saveToken, setFlag } from '../api/session';
 import { indexByDay, istDateKey, parseRecord, weeksOfMonth } from '../utils/attendance';
-import { addDays, toISODate } from '../utils/date';
+import { addDays, parseISODate, toISODate } from '../utils/date';
 import { cancelLeaveRequest, createLeaveRequest, fetchLeaveRequests, fetchLeaveTypes } from '../api/leave';
 import { parseLeave, summariseLeave } from '../utils/leave';
-import { buildNotifications } from '../data/mock';
+import { dismissNotification, fetchNotifications, markAllNotificationsRead, markNotificationRead, toNotification } from '../api/notifications';
+import { connectRealtime } from '../api/realtime';
 
 const AppContext = createContext(null);
 
 export function AppProvider({ children }) {
   const [user, setUser] = useState(null);
+  const [profile, setProfile] = useState(null);
+  const [photoUri, setPhotoUri] = useState(null); // profile photo kept on this phone only
+  const [profileStatus, setProfileStatus] = useState({ loading: false, error: null });
   const [booting, setBooting] = useState(true); // restoring a saved session
   const [authNotice, setAuthNotice] = useState(null); // message shown on the login screen
   // Face enrollment (server). state: unknown | unsupported (server has no face API) | none | pending | approved | rejected
@@ -37,15 +44,26 @@ export function AppProvider({ children }) {
   const [leaveTypes, setLeaveTypes] = useState([]);
   const [leaves, setLeaves] = useState([]);
   const [leaveStatus, setLeaveStatus] = useState({ loading: false, loaded: false, error: null });
-  const [notifications, setNotifications] = useState(buildNotifications);
+  const [notifications, setNotifications] = useState([]); // real list from GET /notifications
+  const [notifStatus, setNotifStatus] = useState({ loading: false, loaded: false });
+  const [liveToast, setLiveToast] = useState(null); // { id, message, tone } shown at the top for 3 s
+  const seenToasts = useRef(new Set()); // notification keys already announced (no duplicate popups)
   const [prefs, setPrefs] = useState({ push: true, reminders: true, biometricLock: false });
+  const [lockReady, setLockReady] = useState(false); // saved App lock setting has been read
+  useEffect(() => {
+    let alive = true;
+    getFlag('mireva_app_lock').then((v) => { if (alive) { setPrefs((p) => ({ ...p, biometricLock: v })); setLockReady(true); } });
+    return () => { alive = false; };
+  }, []);
+  const setAppLock = useCallback((v) => { setPrefs((p) => ({ ...p, biometricLock: v })); setFlag('mireva_app_lock', v); }, []);
 
   // --- Authentication (real API) ---
   const endSession = useCallback(async (notice = null) => {
     await clearToken();
-    setUser(null);
+    setUser(null); setProfile(null); setPhotoUri(null); setProfileStatus({ loading: false, error: null });
     setAttMap({}); setAttLoaded(false); setAttError(null); setPunchDraft(null);
     setEnrollment({ state: 'unknown', note: null, submittedAt: null, reviewedAt: null }); setFaceRegisteredState(false);
+    setNotifications([]); setNotifStatus({ loading: false, loaded: false }); setLiveToast(null); seenToasts.current = new Set();
     setLeaveTypes([]); setLeaves([]); setLeaveStatus({ loading: false, loaded: false, error: null });
     setLoadedWeeks({}); setWeekError(null); loadedRef.current = {}; inflight.current = {}; patchedAt.current = {}; todayKnown.current = false;
     setAuthNotice(notice);
@@ -193,6 +211,46 @@ export function AppProvider({ children }) {
     return () => clearTimeout(t);
   }, [user, refreshEnrollment]);
 
+  // Profile details (phone, department, joining date) from GET /employees/{id}
+  const userKey = user?._id;
+  const loadProfile = useCallback(async () => {
+    if (!userKey) return;
+    setProfileStatus({ loading: true, error: null });
+    try {
+      const { employee } = await fetchEmployee(userKey);
+      setProfile(toProfile(employee));
+      setProfileStatus({ loading: false, error: null });
+    } catch (e) {
+      setProfileStatus({ loading: false, error: e.message });
+    }
+  }, [userKey]);
+  useEffect(() => {
+    if (!userKey) return undefined;
+    const t = setTimeout(loadProfile, 0);
+    return () => clearTimeout(t);
+  }, [userKey, loadProfile]);
+
+  // Profile photo: saved in the app's private storage on this phone (the HRMS has no photo upload for staff).
+  const photoFile = useCallback(() => new File(Paths.document, `profile-photo-${userKey}.jpg`), [userKey]);
+  useEffect(() => {
+    if (!userKey) return undefined;
+    let alive = true;
+    const t = setTimeout(() => {
+      try { const f = photoFile(); if (alive && f.exists) setPhotoUri(`${f.uri}?v=${Date.now()}`); } catch { /* no saved photo */ }
+    }, 0);
+    return () => { alive = false; clearTimeout(t); };
+  }, [userKey, photoFile]);
+  const saveProfilePhoto = useCallback(async (sourceUri) => {
+    const dest = photoFile();
+    if (dest.exists) dest.delete();
+    await new File(sourceUri).copy(dest);
+    setPhotoUri(`${dest.uri}?v=${Date.now()}`);
+  }, [photoFile]);
+  const removeProfilePhoto = useCallback(() => {
+    try { const f = photoFile(); if (f.exists) f.delete(); } catch { /* ignore */ }
+    setPhotoUri(null);
+  }, [photoFile]);
+
   // Selfie guide flag is remembered per employee on this device.
   useEffect(() => {
     let alive = true;
@@ -233,10 +291,73 @@ export function AppProvider({ children }) {
     setLeaves((l) => l.map((x) => (x.id === id ? { ...x, status: 'cancelled' } : x)));
   }, []);
 
-  const markAllRead = useCallback(() => setNotifications((n) => n.map((x) => ({ ...x, read: true }))), []);
-  const markRead = useCallback((id) => setNotifications((n) => n.map((x) => (x.id === id ? { ...x, read: true } : x))), []);
-  const clearNotifications = useCallback(() => setNotifications([]), []);
-  const restoreNotifications = useCallback(() => setNotifications(buildNotifications()), []);
+  const loadNotifications = useCallback(async () => {
+    setNotifStatus((s) => ({ ...s, loading: true }));
+    try {
+      const list = await fetchNotifications();
+      setNotifications(list.map(toNotification));
+    } catch { /* keep what we have; the next event or foreground refetch retries */ }
+    setNotifStatus({ loading: false, loaded: true });
+  }, []);
+  useEffect(() => {
+    if (!user) return undefined;
+    const t = setTimeout(loadNotifications, 0);
+    return () => clearTimeout(t);
+  }, [user, loadNotifications]);
+
+  // --- Realtime (Socket.IO): HR actions show up here without a manual refresh ---
+  // Handlers live in a ref so the socket is created once per sign-in, not on every render.
+  const live = useRef({});
+  useEffect(() => {
+    live.current = {
+      refreshAttendance, loadLeave, loadWeek, loadNotifications,
+      isWeekLoaded: (key) => !!loadedRef.current[key],
+      announce: (p) => {
+        const id = String(p.key || `${p.at}-${p.title}`);
+        if (seenToasts.current.has(id)) return; // duplicate delivery (e.g. after a reconnect)
+        seenToasts.current.add(id);
+        setLiveToast({ id, tone: p.status === 'rejected' ? 'error' : p.status === 'approved' ? 'success' : 'info', message: p.message || p.title || 'New notification' });
+      },
+    };
+  });
+  useEffect(() => {
+    if (!userKey) return undefined;
+    let lastSync = Date.now();
+    const resync = () => { lastSync = Date.now(); live.current.refreshAttendance(); live.current.loadLeave(); live.current.loadNotifications(); };
+    const rt = connectRealtime({
+      onReconnect: resync, // anything that happened while the socket was down
+      onEvent: (name, p) => {
+        const h = live.current;
+        if (name === 'attendance:updated') {
+          h.refreshAttendance();
+          const d = /^\d{4}-\d{2}-\d{2}$/.test(String(p.date)) ? parseISODate(p.date) : null;
+          if (d) { const ws = addDays(d, -d.getDay()); if (h.isWeekLoaded(toISODate(ws))) h.loadWeek(ws, { force: true }).catch(() => {}); }
+        } else if (name === 'leave:updated') {
+          h.loadLeave();
+        } else if (name === 'notification:new') {
+          h.announce(p); // top popup (3 s), once per notification
+          h.loadNotifications(); // real list + unread count from the server
+        }
+      },
+    });
+    // Back from the background: make sure the socket is up and catch up (at most every 5 s).
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st !== 'active') return;
+      rt.ensureConnected();
+      if (Date.now() - lastSync > 5000) resync();
+    });
+    return () => { sub.remove(); rt.close(); };
+  }, [userKey]);
+
+  // Optimistic UI, saved on the server (read state is per employee); a failed save is corrected by the next reload.
+  const dismissLiveToast = useCallback(() => setLiveToast(null), []);
+  const markAllRead = useCallback(() => { setNotifications((n) => n.map((x) => ({ ...x, read: true }))); markAllNotificationsRead().catch(() => loadNotifications()); }, [loadNotifications]);
+  const markRead = useCallback((id) => { setNotifications((n) => n.map((x) => (x.id === id ? { ...x, read: true } : x))); markNotificationRead(id).catch(() => loadNotifications()); }, [loadNotifications]);
+  const clearNotifications = useCallback(() => {
+    const keys = notifications.map((x) => x.id);
+    setNotifications([]);
+    Promise.all(keys.map((k) => dismissNotification(k))).catch(() => loadNotifications());
+  }, [notifications, loadNotifications]);
 
   // Approved / pending days per leave type for this year, from the real requests (the API has no allowances)
   const leaveSummary = useMemo(() => summariseLeave(leaveTypes, leaves, new Date().getFullYear()), [leaveTypes, leaves]);
@@ -245,13 +366,15 @@ export function AppProvider({ children }) {
   const today = useMemo(() => ({ checkIn: todayRecord?.checkIn || null, checkOut: todayRecord?.checkOut || null }), [todayRecord]);
   const attendanceStatus = today.checkOut ? 'checked_out' : today.checkIn ? 'checked_in' : 'not_checked_in';
 
+  const fullUser = useMemo(() => (user ? { ...user, ...(profile || {}) } : user), [user, profile]);
+
   const value = {
-    user, booting, authNotice, setAuthNotice, login, logout, faceRegistered, setFaceRegistered, enrollment, setEnrollment, refreshEnrollment,
+    user: fullUser, photoUri, saveProfilePhoto, removeProfilePhoto, profileStatus, loadProfile, booting, authNotice, setAuthNotice, login, logout, faceRegistered, setFaceRegistered, enrollment, setEnrollment, refreshEnrollment,
     today, todayRecord, attendanceStatus, attMap, attLoading, attLoaded, attError, loadedWeeks, weekError, setWeekError, refreshAttendance, loadWeek, loadMonthWeeks, applyPunch, punchDraft, setPunchDraft,
     leaves, leaveTypes, leaveStatus, loadLeave, applyLeave, cancelLeave, leaveSummary,
-    notifications, markAllRead, markRead, clearNotifications, restoreNotifications,
+    notifications, notifStatus, liveToast, dismissLiveToast, markAllRead, markRead, clearNotifications, loadNotifications,
     unreadCount: notifications.filter((n) => !n.read).length,
-    prefs, setPrefs,
+    prefs, setPrefs, lockReady, setAppLock,
   };
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

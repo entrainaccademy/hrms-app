@@ -4,13 +4,12 @@ import { AppText, Button, Card, Chip, EmptyState, Header, IconCircle, LoadingSta
 import { colors, spacing } from '../theme';
 import { useApp } from '../context/AppContext';
 import { relativeTime } from '../utils/date';
-import useSimulatedLoad from '../utils/useSimulatedLoad';
 
 // 16. Notifications
 export default function Notifications() {
-  const { notifications, markAllRead, markRead, clearNotifications, restoreNotifications, unreadCount } = useApp();
+  const { notifications, notifStatus, markAllRead, markRead, clearNotifications, unreadCount } = useApp();
   const [filter, setFilter] = useState('all');
-  const [loading] = useSimulatedLoad(600);
+  const loading = !notifStatus.loaded;
   const list = notifications.filter((n) => filter === 'all' || !n.read);
 
   return (
@@ -18,7 +17,7 @@ export default function Notifications() {
       header={<Header title="Notifications" subtitle={unreadCount ? `${unreadCount} unread` : 'All caught up'} />}
     >
       {loading ? <LoadingState label="Loading notifications…" /> : notifications.length === 0 ? (
-        <EmptyState icon="notifications-outline" title="No notifications" message="You're all caught up. New updates about attendance, leave and salary will appear here." actionLabel="Restore sample notifications" onAction={restoreNotifications} style={{ marginTop: spacing.xxxl }} />
+        <EmptyState icon="notifications-outline" title="No notifications" message="You're all caught up. New updates about attendance, leave and salary will appear here." style={{ marginTop: spacing.xxxl }} />
       ) : (
         <>
           <View style={styles.toolbar}>

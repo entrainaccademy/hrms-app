@@ -67,5 +67,5 @@ const styles = StyleSheet.create({
     position: 'absolute', top: 6, right: 4, minWidth: 18, height: 18, borderRadius: 9,
     backgroundColor: colors.error, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4,
   },
-  badgeText: { fontSize: 11, lineHeight: 14, fontWeight: '700' },
+  badgeText: { fontSize: 11, lineHeight: 14, fontWeight: '600' },
 });

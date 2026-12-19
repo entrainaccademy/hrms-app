@@ -7,7 +7,7 @@ const tab = (name, title, icon) => ({
   name,
   options: {
     title,
-    tabBarIcon: ({ color }) => <Icon name={icon} size={24} color={color} />,
+    tabBarIcon: ({ color, focused }) => <Icon name={focused ? icon.replace('-outline', '') : icon} size={22} color={color} />,
     tabBarAccessibilityLabel: `${title} tab`,
   },
 });
@@ -27,8 +27,12 @@ export default function TabsLayout() {
         headerShown: false,
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.textMuted,
-        tabBarLabelStyle: { fontSize: 12, fontWeight: '600' },
-        tabBarStyle: { backgroundColor: colors.card, borderTopColor: colors.border, borderTopWidth: 1 },
+        tabBarShowLabel: false,
+        tabBarStyle: {
+          backgroundColor: colors.card, borderTopColor: colors.border, borderTopWidth: 1,
+          borderTopLeftRadius: 28, borderTopRightRadius: 28,
+          shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 10, shadowOffset: { width: 0, height: -3 }, elevation: 12,
+        },
         tabBarItemStyle: { minHeight: 48 },
         sceneStyle: { backgroundColor: colors.background },
       }}

@@ -7,7 +7,7 @@ import { colors, radius, spacing } from '../theme';
 import { addMonths, startOfDay, startOfMonth } from '../utils/date';
 
 // Dependency-free date picker built on CalendarGrid.
-export default function DatePickerModal({ visible, title = 'Select date', value, minDate, onSelect, onClose }) {
+export default function DatePickerModal({ visible, title = 'Select date', value, minDate, maxDate, onSelect, onClose }) {
   const [month, setMonth] = useState(startOfMonth(value || new Date()));
   const [picked, setPicked] = useState(value || null);
 
@@ -19,6 +19,7 @@ export default function DatePickerModal({ visible, title = 'Select date', value,
   }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const min = minDate ? startOfDay(minDate) : null;
+  const max = maxDate ? startOfDay(maxDate) : null;
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
       <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close date picker">
@@ -30,7 +31,7 @@ export default function DatePickerModal({ visible, title = 'Select date', value,
             onMonthChange={(d) => setMonth((m) => addMonths(m, d))}
             selected={picked}
             onSelect={setPicked}
-            getMeta={(d) => ({ disabled: min ? d < min : false })}
+            getMeta={(d) => ({ disabled: (min ? d < min : false) || (max ? d > max : false) })}
             canGoPrev={!min || addMonths(month, -1) >= startOfMonth(min)}
           />
           <View style={styles.actions}>

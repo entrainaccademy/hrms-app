@@ -1,9 +1,12 @@
-import { View } from 'react-native';
+import { Image, View } from 'react-native';
 import AppText from './AppText';
 import { colors } from '../theme';
 
-export default function Avatar({ name = '', size = 48, inverse = false }) {
+export default function Avatar({ name = '', size = 48, inverse = false, uri = null }) {
   const initials = name.split(' ').filter(Boolean).slice(0, 2).map((p) => p[0]).join('').toUpperCase();
+  if (uri) {
+    return <Image source={{ uri }} accessibilityLabel={`Profile photo of ${name}`} style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: colors.border }} />;
+  }
   return (
     <View
       accessibilityLabel={`Profile photo placeholder for ${name}`}

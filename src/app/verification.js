@@ -6,6 +6,7 @@ import { spacing } from '../theme';
 import { useApp } from '../context/AppContext';
 import { punch } from '../api/attendance';
 import { formatDistance } from '../utils/geo';
+import { setPendingPunchToast } from '../utils/punchToast';
 
 // 7. Submission status. The selfie and GPS position are sent to the server, which checks the
 // work-zone radius and records attendance. No face matching happens anywhere in the app.
@@ -52,7 +53,8 @@ export default function Verification() {
 
   const finish = () => {
     setPunchDraft(null);
-    router.replace(mode === 'out' ? '/checkout-success' : '/checkin-success');
+    setPendingPunchToast(mode);
+    router.dismissTo('/(tabs)');
   };
   const goHome = () => { setPunchDraft(null); router.dismissTo('/(tabs)'); };
 

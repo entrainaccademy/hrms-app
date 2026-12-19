@@ -1,3 +1,4 @@
+import Constants from 'expo-constants';
 // Single place for environment configuration.
 // Override with EXPO_PUBLIC_API_URL (e.g. in .env.local) without touching code.
 export const API_BASE_URL = (process.env.EXPO_PUBLIC_API_URL || 'https://hrms-mireva.onrender.com/api').replace(/\/$/, '');
@@ -17,3 +18,9 @@ export const PUNCH_SUBMIT_ENABLED = process.env.EXPO_PUBLIC_PUNCH_SUBMIT !== 'of
 // Test safety switch for leave: start the dev server with EXPO_PUBLIC_LEAVE_SUBMIT=off to make the app refuse to send
 // (or cancel) leave requests before any network call. Anything else (or unset) keeps normal behaviour.
 export const LEAVE_SUBMIT_ENABLED = process.env.EXPO_PUBLIC_LEAVE_SUBMIT !== 'off';
+
+// Attendance is swipe-only by default: no location page, selfie page or submit page, and no selfie is sent.
+// Set EXPO_PUBLIC_SELFIE_REQUIRED=on to bring back the original location -> selfie -> submit flow (code is kept).
+export const SELFIE_REQUIRED = process.env.EXPO_PUBLIC_SELFIE_REQUIRED === 'on';
+
+export const APP_VERSION = Constants.expoConfig?.version || '1.0.0';

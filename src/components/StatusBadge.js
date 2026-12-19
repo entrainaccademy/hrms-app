@@ -24,5 +24,5 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
   },
   dot: { width: 6, height: 6, borderRadius: 3 },
-  text: { fontWeight: '600' },
+  text: { fontWeight: '500' },
 });

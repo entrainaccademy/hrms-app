@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { Stack, router, usePathname } from 'expo-router';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppLock, TopToast } from '../components';
 import { AppProvider, useApp } from '../context/AppContext';
 import { colors } from '../theme';
 
@@ -14,6 +15,13 @@ function AuthGuard() {
   return null;
 }
 
+// Realtime popup from HR (approved / rejected / attendance updated): sits above every screen, auto-hides after 3 s.
+function LiveToast() {
+  const { liveToast, dismissLiveToast } = useApp();
+  const insets = useSafeAreaInsets();
+  return <TopToast toast={liveToast} onDone={dismissLiveToast} offsetTop={insets.top} />;
+}
+
 export default function RootLayout() {
   return (
     <SafeAreaProvider>
@@ -23,9 +31,9 @@ export default function RootLayout() {
           <Stack.Screen name="index" options={{ animation: 'fade' }} />
           <Stack.Screen name="login" options={{ animation: 'fade', gestureEnabled: false }} />
           <Stack.Screen name="(tabs)" options={{ animation: 'fade', gestureEnabled: false }} />
-          <Stack.Screen name="checkin-success" options={{ gestureEnabled: false, animation: 'fade' }} />
-          <Stack.Screen name="checkout-success" options={{ gestureEnabled: false, animation: 'fade' }} />
         </Stack>
+        <LiveToast />
+        <AppLock />
       </AppProvider>
     </SafeAreaProvider>
   );

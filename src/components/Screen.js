@@ -9,7 +9,7 @@ import { colors, layout, spacing } from '../theme';
 //  - edges: safe-area edges to respect. Tab screens pass ['top'] because the tab bar handles the bottom.
 export default function Screen({
   children, header, footer, scroll = true, edges = ['top', 'bottom'], padded = true,
-  contentStyle, backgroundColor = colors.background, statusBarStyle = 'dark', refreshControl,
+  contentStyle, footerStyle, backgroundColor = colors.background, statusBarStyle = 'dark', refreshControl,
 }) {
   const inner = [styles.inner, padded && styles.padded, contentStyle];
   return (
@@ -32,7 +32,7 @@ export default function Screen({
           ) : (
             <View style={[styles.flex, inner]}>{children}</View>
           )}
-          {footer ? <View style={styles.footer}><View style={styles.footerInner}>{footer}</View></View> : null}
+          {footer ? <View style={[styles.footer, footerStyle]}><View style={styles.footerInner}>{footer}</View></View> : null}
         </KeyboardAvoidingView>
       </SafeAreaView>
     </View>

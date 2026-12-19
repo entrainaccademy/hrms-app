@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
+import { router } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText, Card, CalendarGrid, EmptyState, ErrorState, Header, InfoRow, LoadingState, Screen, SectionHeader, StatusBadge, tones } from '../../components';
 import { colors, radius, spacing } from '../../theme';
 import { useApp } from '../../context/AppContext';
-import { dayRecord, monthMap, statusMeta, summarise, weekStart, weeksOfMonth } from '../../utils/attendance';
+import { dayRecord, monthMap, statusMeta, weekStart, weeksOfMonth } from '../../utils/attendance';
 import { addMonths, formatDuration, formatLongDate, formatMonthYear, formatTime, formatDayMonth, startOfDay, startOfMonth, toISODate, weekdayName } from '../../utils/date';
 
 const MAX_BACK = 6;
@@ -42,7 +43,7 @@ export default function Attendance() {
   const loading = !selLoaded && !selError && startOfDay(weekStart(selected)) <= startOfDay(now);
   const error = selError;
 
-  const summary = useMemo(() => summarise(map), [map]);
+  // const summary = useMemo(() => summarise(map), [map]); // used by the hidden summary cards
   const sel = dayRecord(selected, attMap, now);
   const meta = statusMeta[sel.status];
   const recent = useMemo(
@@ -66,7 +67,7 @@ export default function Attendance() {
           month={month}
           onMonthChange={changeMonth}
           selected={selected}
-          onSelect={setSelected}
+          onSelect={(d) => { setSelected(d); if (startOfDay(d) <= startOfDay(now)) router.push(`/attendance-day?date=${toISODate(d)}`); }}
           today={now}
           canGoPrev={canPrev}
           canGoNext={canNext}
@@ -99,8 +100,9 @@ export default function Attendance() {
               ) : null}
             </View>
           ) : null}
+          {/* Present / Late / Absent / Leave summary cards hidden for now
           <View style={styles.summary}>
-            {/* Absent and Leave need weekly-off, holiday and leave data the attendance API does not provide yet. */}
+            // Absent and Leave need weekly-off, holiday and leave data the attendance API does not provide yet.
             {[['Present', summary.present, colors.success], ['Late', summary.late, colors.warning], ['Absent', '—', colors.error], ['Leave', '—', colors.secondary]].map(([l, v, c]) => (
               <Card key={l} style={styles.sumCard}>
                 <AppText variant="h1" color={c}>{v}</AppText>
@@ -108,6 +110,7 @@ export default function Attendance() {
               </Card>
             ))}
           </View>
+          */}
 
           <SectionHeader title={formatLongDate(selected)} />
           <Card padded={false}>
