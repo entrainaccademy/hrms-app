@@ -26,3 +26,4 @@ export { default as SwipeButton } from './SwipeButton';
 export { default as TopToast } from './TopToast';
 export { default as PunchRequestSheet } from './PunchRequestSheet';
 export { default as BottomToast } from './BottomToast';
+export { default as TabBar } from './TabBar';

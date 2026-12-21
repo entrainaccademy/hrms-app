@@ -10,7 +10,7 @@ const ANIM_MS = 240;
 // Temporary success toast pinned to the top of the nearest positioned parent (below the status bar when that
 // parent starts under it). Pass { id, message }; a new id shows it again. Slides down, fades out, then calls onDone.
 const TONES = {
-  success: { icon: 'checkmark-circle-outline', fg: colors.success, bg: colors.successSoft, border: '#BFE0D0' },
+  success: { icon: 'checkmark-circle', fg: colors.text, iconColor: colors.success, bg: colors.card, border: colors.border },
   error: { icon: 'close-circle-outline', fg: colors.error, bg: colors.errorSoft, border: '#EBCDCA' },
   info: { icon: 'notifications-outline', fg: colors.primary, bg: colors.infoSoft, border: colors.border },
 };
@@ -42,7 +42,7 @@ export default function TopToast({ toast, onDone, offsetTop = 0 }) {
   const tone = TONES[toast.tone] || TONES.success;
   return (
     <Animated.View style={[styles.wrap, { top: spacing.sm + offsetTop, backgroundColor: tone.bg, borderColor: tone.border, opacity, transform: [{ translateY: y }] }]} pointerEvents="none" accessibilityLiveRegion="polite">
-      <Icon name={tone.icon} size={18} color={tone.fg} />
+      <Icon name={tone.icon} size={18} color={tone.iconColor || tone.fg} />
       <AppText variant="bodyStrong" color={tone.fg} style={styles.text}>{toast.message}</AppText>
     </Animated.View>
   );
@@ -52,8 +52,9 @@ const styles = StyleSheet.create({
   wrap: {
     position: 'absolute', top: spacing.sm, left: spacing.xl, right: spacing.xl, zIndex: 20, elevation: 8,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm,
-    backgroundColor: colors.successSoft, borderRadius: radius.lg, paddingVertical: spacing.md, paddingHorizontal: spacing.lg,
-    borderWidth: 1, borderColor: '#BFE0D0',
+    backgroundColor: colors.card, borderRadius: radius.lg, paddingVertical: spacing.md, paddingHorizontal: spacing.lg,
+    shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 12, shadowOffset: { width: 0, height: 4 },
+    borderWidth: 1, borderColor: colors.border,
   },
   text: { fontSize: 14, lineHeight: 20, fontWeight: '500' },
 });

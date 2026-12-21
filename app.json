@@ -51,7 +51,8 @@
           "locationWhenInUsePermission": "Mireva Staff uses your location to confirm you are at your workplace when you check in or out."
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      "expo-font"
     ],
     "extra": {
       "router": {
