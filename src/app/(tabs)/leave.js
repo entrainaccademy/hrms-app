@@ -72,7 +72,7 @@ export default function Leave() {
                   <AppText variant="bodyStrong" style={styles.rowText}>{l.typeName}</AppText>
                   <AppText variant="caption">{rangeLabel(l)} · {formatDays(l.days)} day{l.days === 1 ? '' : 's'} · {l.ref}</AppText>
                 </View>
-                <StatusBadge label={m.label} tone={m.tone} />
+                <StatusBadge plain label={m.label} tone={m.tone} />
               </Pressable>
             );
           })}

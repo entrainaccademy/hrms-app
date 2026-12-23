@@ -44,7 +44,7 @@ export default function LeaveDetails() {
             <AppText variant="h2">{leave.typeName}</AppText>
             <AppText variant="small">{rangeLabel(leave)}</AppText>
           </View>
-          <StatusBadge label={meta.label} tone={meta.tone} />
+          <StatusBadge plain label={meta.label} tone={meta.tone} />
         </View>
       </Card>
 

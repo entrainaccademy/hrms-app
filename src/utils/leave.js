@@ -2,7 +2,7 @@ import { formatDayMonth, parseISODate } from './date';
 
 export const leaveStatusMeta = {
   pending: { label: 'Pending', tone: 'warning' },
-  approved: { label: 'Approved', tone: 'success' },
+  approved: { label: 'Approved', tone: 'primary' },
   rejected: { label: 'Rejected', tone: 'error' },
   cancelled: { label: 'Cancelled', tone: 'neutral' },
 };
