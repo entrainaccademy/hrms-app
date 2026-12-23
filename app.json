@@ -9,7 +9,11 @@
     "userInterfaceStyle": "light",
     "backgroundColor": "#F7F5F2",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.entraingrowth.mirevastaff",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "adaptiveIcon": {
