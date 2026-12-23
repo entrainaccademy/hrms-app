@@ -1,108 +1,128 @@
-import { useRef, useState } from 'react';
-import { Image, StyleSheet, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Keyboard, KeyboardAvoidingView, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { router } from 'expo-router';
-import { AppText, Button, Icon, Input, Screen } from '../components';
-import { colors, radius, spacing } from '../theme';
+import { StatusBar } from 'expo-status-bar';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppText, Button, Icon, Input, LoginIllustration } from '../components';
+import { colors, layout, radius, spacing } from '../theme';
 import { useApp } from '../context/AppContext';
+import { normalizeMobile } from '../utils/phone';
 
-// 2. Employee login (POST /api/auth/login with email + password)
+const SHEET_OVERLAP = 32;
+
+// The server's own wording for these mentions email login, which this app does not have.
+const LOGIN_ERRORS = {
+  401: 'This mobile number is not registered. Please contact HR.',
+  409: 'This mobile number is saved for more than one employee. Please contact HR.',
+};
+
+// 2. Employee login (POST /api/auth/login-phone with the mobile number HR saved for the employee)
 export default function Login() {
   const { login, authNotice, setAuthNotice } = useApp();
-  const [empId, setEmpId] = useState(''); // email address
-  const [password, setPassword] = useState('');
-  const [errors, setErrors] = useState({});
+  const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
+  const [phone, setPhone] = useState('');
+  const [phoneError, setPhoneError] = useState(null);
   const [formError, setFormError] = useState(null);
   const [loading, setLoading] = useState(false);
-  const pwRef = useRef(null);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+
+  // The artwork makes way for the keyboard so the field and button stay reachable.
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', () => setKeyboardOpen(true));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardOpen(false));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
 
   const submit = () => {
-    const e = {};
-    if (!empId.trim()) e.empId = 'Enter your email address';
-    else if (!/^\S+@\S+\.\S+$/.test(empId.trim())) e.empId = 'Enter a valid email address';
-    if (!password) e.password = 'Enter your password';
-    else if (password.length < 6) e.password = 'Password must be at least 6 characters';
-    setErrors(e);
+    if (loading) return;
+    const mobile = normalizeMobile(phone);
+    setPhoneError(mobile ? null : 'Enter a valid 10-digit mobile number');
     setFormError(null);
     setAuthNotice(null);
-    if (Object.keys(e).length) return;
+    if (!mobile) return;
     setLoading(true);
-    login(empId, password)
+    login(mobile)
       .then(() => router.replace('/(tabs)'))
-      .catch((err) => {
-        setFormError(err.status === 401 ? 'Invalid email or password. Please try again.' : err.message);
-      })
+      .catch((err) => setFormError(LOGIN_ERRORS[err.status] || err.message))
       .finally(() => setLoading(false));
   };
 
+  const artHeight = Math.max(170, Math.min(height * 0.36, 340));
+
   return (
     <View style={styles.root}>
-      <Image source={require('../../assets/logo-mark.png')} style={styles.watermark} resizeMode="contain" accessible={false} />
-      <Screen edges={['top', 'bottom']} backgroundColor="transparent" contentStyle={styles.content}>
-        <View style={styles.brand} accessibilityRole="header" accessibilityLabel="Mireva">
-          <Image source={require('../../assets/logo-mark.png')} style={styles.logo} resizeMode="contain" accessible={false} />
-        </View>
+      <StatusBar style="dark" />
+      <View style={[styles.circle, styles.circleRight]} />
+      <View style={[styles.circle, styles.circleLeft]} />
+      <KeyboardAvoidingView style={styles.flex} behavior="padding">
+        <ScrollView
+          contentContainerStyle={styles.scroll}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          bounces={false}
+          overScrollMode="never"
+        >
+          <View style={[styles.hero, { paddingTop: insets.top + spacing.lg }]}>
+            {keyboardOpen ? null : (
+              <View style={{ height: artHeight, width: '100%' }}>
+                <LoginIllustration />
+              </View>
+            )}
+          </View>
 
-        <View style={styles.textBlock}>
-          <AppText variant="h1" align="center" accessibilityRole="header">Welcome back</AppText>
-          <AppText variant="small" align="center" style={{ marginTop: spacing.xs }}>Sign in to mark attendance, apply for leave and view payslips.</AppText>
-        </View>
+          <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.xl }]}>
+            <View style={styles.inner}>
+              <View style={styles.accent} />
+              <AppText variant="h1" accessibilityRole="header">Sign In</AppText>
+              <AppText variant="small" style={styles.subtitle}>Login to continue</AppText>
 
-        <View style={styles.card}>
-          <View style={styles.cardHead}>
-            <View style={styles.cardIcon}>
-              <Icon name="person-outline" size={18} color={colors.primary} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <AppText variant="bodyStrong">Account login</AppText>
-              <AppText variant="caption">Details provided by your HR team</AppText>
+              {(formError || authNotice) ? (
+                <View style={styles.banner} accessibilityLiveRegion="assertive">
+                  <Icon name="alert-circle-outline" size={20} color={colors.error} />
+                  <AppText variant="small" color={colors.error} style={styles.flex}>{formError || authNotice}</AppText>
+                </View>
+              ) : null}
+
+              <Input
+                label="Mobile Number" placeholder="9878******" value={phone} onChangeText={setPhone}
+                error={phoneError} style={styles.form} fieldStyle={styles.field} keyboardType="phone-pad"
+                autoComplete="tel" textContentType="telephoneNumber" returnKeyType="done" onSubmitEditing={submit}
+              />
+              <Button title="Submit" iconRight="arrow-forward-outline" onPress={submit} loading={loading} disabled={!phone.trim()} style={styles.submit} />
+
+              <AppText variant="small" align="center" style={styles.legal}>
+                By logging in, you agree to our{' '}
+                <AppText variant="smallStrong" color={colors.secondary} accessibilityRole="link" onPress={() => router.push('/privacy')}>
+                  Privacy Policy
+                </AppText>
+              </AppText>
             </View>
           </View>
-          <View style={styles.divider} />
-
-          {(formError || authNotice) ? (
-            <View style={styles.banner} accessibilityLiveRegion="assertive">
-              <Icon name="alert-circle-outline" size={20} color={colors.error} />
-              <AppText variant="small" color={colors.error} style={{ flex: 1 }}>{formError || authNotice}</AppText>
-            </View>
-          ) : null}
-
-          <View style={styles.form}>
-            <Input
-              accessibilityLabel="Email" icon="mail-outline" placeholder="Work email" value={empId}
-              onChangeText={setEmpId} error={errors.empId} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" autoComplete="email"
-              returnKeyType="next" onSubmitEditing={() => pwRef.current?.focus()} blurOnSubmit={false}
-            />
-            <Input
-              ref={pwRef} accessibilityLabel="Password" icon="lock-closed-outline" placeholder="Password" value={password}
-              onChangeText={setPassword} autoCapitalize="none" autoCorrect={false} error={errors.password} secureTextEntry returnKeyType="done" onSubmitEditing={submit}
-            />
-            <Button title="Sign In" onPress={submit} loading={loading} style={{ marginTop: spacing.xs }} />
-          </View>
-        </View>
-
-        <Button title="Forgot Password?" variant="ghost" onPress={() => setFormError('Please contact your HR administrator to reset your password.')} style={styles.forgot} />
-
-        <View style={{ flex: 1 }} />
-      </Screen>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.background, overflow: 'hidden' },
-  watermark: { position: 'absolute', width: 300, height: 410, right: -110, bottom: -70, opacity: 0.05 },
-  content: { flexGrow: 1, paddingTop: spacing.xxxl, paddingBottom: spacing.xl },
-  brand: { alignItems: 'center' },
-  logo: { width: 64, height: 107 },
-  textBlock: { marginTop: spacing.xxl, paddingHorizontal: spacing.lg },
-  card: {
-    backgroundColor: colors.card, borderRadius: radius.xl, borderWidth: 1, borderColor: colors.border, padding: spacing.xl, marginTop: spacing.xxl,
-    shadowColor: colors.primary, shadowOpacity: 0.08, shadowRadius: 16, shadowOffset: { width: 0, height: 6 }, elevation: 2,
+  root: { flex: 1, backgroundColor: colors.infoSoft, overflow: 'hidden' },
+  flex: { flex: 1 },
+  circle: { position: 'absolute', borderRadius: radius.pill, backgroundColor: colors.border },
+  circleRight: { width: 260, height: 260, top: 16, right: -110 },
+  circleLeft: { width: 180, height: 180, top: 146, left: -110 },
+  scroll: { flexGrow: 1 },
+  hero: { alignItems: 'center', paddingHorizontal: spacing.xl, paddingBottom: SHEET_OVERLAP + spacing.lg },
+  sheet: {
+    flexGrow: 1, marginTop: -SHEET_OVERLAP, backgroundColor: colors.card, paddingTop: spacing.xxl, paddingHorizontal: spacing.xxl,
+    borderTopLeftRadius: 40, borderTopRightRadius: 40,
   },
-  cardHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  cardIcon: { width: 40, height: 40, borderRadius: radius.pill, backgroundColor: colors.infoSoft, alignItems: 'center', justifyContent: 'center' },
-  divider: { height: 1, backgroundColor: colors.border, marginTop: spacing.lg },
-  form: { marginTop: spacing.lg, gap: spacing.lg },
-  forgot: { minHeight: 40, marginTop: spacing.md },
+  inner: { width: '100%', maxWidth: layout.maxContentWidth, alignSelf: 'center' },
+  accent: { width: 40, height: 5, borderRadius: radius.pill, backgroundColor: colors.secondary, marginBottom: spacing.lg },
+  subtitle: { marginTop: spacing.xs },
   banner: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center', backgroundColor: colors.errorSoft, borderRadius: radius.md, padding: spacing.md, marginTop: spacing.lg },
+  form: { marginTop: spacing.xl },
+  field: { minHeight: 56, borderRadius: radius.lg, backgroundColor: colors.background },
+  submit: { minHeight: 56, borderRadius: radius.lg, marginTop: spacing.xxl },
+  legal: { marginTop: spacing.lg },
 });

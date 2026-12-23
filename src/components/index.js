@@ -13,6 +13,7 @@ export { default as Header, HeaderIconButton, goBack } from './Header';
 export { default as Icon } from './Icon';
 export { default as IconCircle } from './IconCircle';
 export { default as Input } from './Input';
+export { default as LoginIllustration } from './LoginIllustration';
 export { default as ListRow, InfoRow } from './ListRow';
 export { default as Screen } from './Screen';
 export { default as SectionHeader } from './SectionHeader';

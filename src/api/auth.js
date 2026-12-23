@@ -27,9 +27,10 @@ export const toUser = (e) => ({
   joinedOn: null,
 });
 
-// POST /api/auth/login  { email, password } -> { token, employee }
-export const login = (email, password) =>
-  request('/auth/login', { method: 'POST', body: { email, password }, auth: false });
+// POST /api/auth/login-phone  { phone } -> { token, employee }
+// phone is the bare 10-digit number; it must be the one HR saved for the employee.
+export const login = (phone) =>
+  request('/auth/login-phone', { method: 'POST', body: { phone }, auth: false });
 
 // GET /api/auth/me -> { employee }
 export const fetchMe = () => request('/auth/me');

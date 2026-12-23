@@ -5,12 +5,15 @@ import { AppLock, BottomToast, TopToast } from '../components';
 import { AppProvider, useApp } from '../context/AppContext';
 import { colors } from '../theme';
 
-// Any screen other than splash/login requires a signed-in user (covers session expiry on every route).
+// Screens that work without a session. Privacy is linked from the login screen.
+const PUBLIC_PATHS = ['/', '/login', '/privacy'];
+
+// Any other screen requires a signed-in user (covers session expiry on every route).
 function AuthGuard() {
   const { user, booting } = useApp();
   const pathname = usePathname();
   useEffect(() => {
-    if (!booting && !user && pathname !== '/' && pathname !== '/login') router.replace('/login');
+    if (!booting && !user && !PUBLIC_PATHS.includes(pathname)) router.replace('/login');
   }, [booting, user, pathname]);
   return null;
 }

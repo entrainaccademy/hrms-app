@@ -5,7 +5,7 @@ import Icon from './Icon';
 import { colors, layout, radius, spacing } from '../theme';
 
 const Input = forwardRef(function Input(
-  { label, icon, error, helper, secureTextEntry, multiline, style, ...rest },
+  { label, icon, error, helper, secureTextEntry, multiline, style, fieldStyle, ...rest },
   ref,
 ) {
   const [focused, setFocused] = useState(false);
@@ -15,7 +15,7 @@ const Input = forwardRef(function Input(
   return (
     <View style={style}>
       {label ? <AppText variant="smallStrong" style={styles.label}>{label}</AppText> : null}
-      <View style={[styles.field, multiline && styles.multiline, { borderColor }]}>
+      <View style={[styles.field, multiline && styles.multiline, fieldStyle, { borderColor }]}>
         {icon ? <Icon name={icon} size={20} color={colors.textMuted} style={styles.icon} /> : null}
         <TextInput
           ref={ref}

@@ -12,7 +12,7 @@ const variants = {
   inverse: { bg: colors.card, fg: colors.primary, border: colors.card },
 };
 
-export default function Button({ title, onPress, variant = 'primary', icon, loading = false, disabled = false, style, accessibilityHint }) {
+export default function Button({ title, onPress, variant = 'primary', icon, iconRight, loading = false, disabled = false, style, accessibilityHint }) {
   const v = variants[variant];
   const inactive = disabled || loading;
   return (
@@ -37,6 +37,7 @@ export default function Button({ title, onPress, variant = 'primary', icon, load
         <View style={styles.row}>
           {icon ? <Icon name={icon} size={20} color={v.fg} /> : null}
           <AppText variant="button" color={v.fg}>{title}</AppText>
+          {iconRight ? <Icon name={iconRight} size={20} color={v.fg} /> : null}
         </View>
       )}
     </Pressable>

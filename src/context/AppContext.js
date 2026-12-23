@@ -98,8 +98,8 @@ export function AppProvider({ children }) {
   }, []);
 
   // Throws ApiError on failure so the login screen can show the message.
-  const login = useCallback(async (email, password) => {
-    const { token, employee } = await apiLogin(email.trim(), password);
+  const login = useCallback(async (phone) => {
+    const { token, employee } = await apiLogin(phone);
     await saveToken(token);
     setAuthNotice(null);
     setUser(toUser(employee));
