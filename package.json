@@ -1,5 +1,5 @@
-    {
-  "namlogoe": "hrms-user",
+{
+  "name": "hrms-user",
   "version": "1.0.0",
   "main": "expo-router/entry",
   "dependencies": {
